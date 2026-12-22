@@ -183,7 +183,7 @@ fun AppRoot(vm: MainViewModel) {
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             Column {
-                if (runtime.running || runtime.waitingForCamera || summary.pending > 0) {
+                if (runtime.running || runtime.waitingForCamera || runtime.paused || summary.pending > 0) {
                     MiniTransferBar(runtime = runtime, pending = summary.pending, failed = summary.failed, onClick = { showQueue = true })
                 }
                 NavigationBar(containerColor = Surface1, tonalElevation = 0.dp) {
@@ -306,13 +306,16 @@ private fun MiniTransferBar(runtime: com.z50iiconnect.app.transfer.TransferRunti
                     CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp, color = Amber)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "正在传输 ${runtime.activeName.ifBlank { "…" }} ${(runtime.activeProgress * 100).toInt()}%",
+                        "正在传输 ${runtime.activeName.ifBlank { "…" }} ${(runtime.activeProgress * 100).toInt()}%" +
+                            " · ${formatSpeed(runtime.speedBytesPerSec)} · 剩 ${formatEta(runtime.etaSeconds)}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                } else if (runtime.paused) {
+                    Text("传输已暂停 · $pending 项待传", fontSize = 12.sp, color = Amber, modifier = Modifier.weight(1f))
                 } else if (runtime.waitingForCamera) {
                     CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp, color = Amber)
                     Spacer(Modifier.width(8.dp))
@@ -355,13 +358,20 @@ private fun QueueSheet(vm: MainViewModel, onClose: () -> Unit) {
                     Text("传输队列", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
                         when {
+                            runtime.paused -> "已暂停 · 待传 ${summary.pending} 项，点继续从断点续传"
                             runtime.waitingForCamera -> "等待相机重新连接，连上后自动从断点续传"
-                            runtime.running -> "正在传输 · ${runtime.activeName} ${(runtime.activeProgress * 100).toInt()}%"
+                            runtime.running -> "正在传输 · ${runtime.activeName} ${(runtime.activeProgress * 100).toInt()}% · ${formatSpeed(runtime.speedBytesPerSec)} · 剩 ${formatEta(runtime.etaSeconds)}"
                             else -> "待传 ${summary.pending} · 失败 ${summary.failed} · 已完成 ${summary.completed}"
                         },
                         color = Amber,
                         fontSize = 12.sp,
                     )
+                }
+                if (summary.pending > 0 || runtime.paused) {
+                    OutlinedButton(onClick = { vm.setQueuePaused(!vm.settings.value.queuePaused) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text(if (runtime.paused) "继续" else "暂停", fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.width(6.dp))
                 }
                 if (summary.pending > 0) {
                     OutlinedButton(onClick = { vm.cancelAllPending() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {

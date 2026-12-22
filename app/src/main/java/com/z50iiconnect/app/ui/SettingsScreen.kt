@@ -17,10 +17,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -93,7 +97,12 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val pairing by vm.pairing.collectAsStateWithLifecycle()
     var showDoctor by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
-    var showAllTasks by remember { mutableStateOf(false) }
+    var showQueueFull by remember { mutableStateOf(false) }
+
+    if (showQueueFull) {
+        QueueFullPage(vm, onBack = { showQueueFull = false })
+        return
+    }
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
@@ -155,12 +164,14 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Text("传输队列", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Pill(
                     when {
+                        runtime.paused -> "已暂停"
                         runtime.waitingForCamera -> "等待相机"
                         runtime.running -> "传输中"
                         summary.pending > 0 -> "排队 ${summary.pending}"
                         else -> "空闲"
                     },
                     when {
+                        runtime.paused -> Amber
                         runtime.waitingForCamera -> Amber
                         runtime.running -> OkGreen
                         summary.pending > 0 -> Amber
@@ -185,7 +196,11 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     trackColor = Surface2,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text("${(runtime.activeProgress * 100).toInt()}% · ${runtime.message}", color = TextMuted, fontSize = 11.sp)
+                Text(
+                    "${(runtime.activeProgress * 100).toInt()}% · ${formatSpeed(runtime.speedBytesPerSec)} · 剩余 ${formatEta(runtime.etaSeconds)} · ${runtime.message}",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                )
             } else {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -200,6 +215,23 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
+            }
+            if (summary.pending > 0 || runtime.running || runtime.paused) {
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { vm.setQueuePaused(!settings.queuePaused) },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        when {
+                            settings.queuePaused -> "继续传输（从断点续传）"
+                            runtime.running -> "暂停队列（保留断点）"
+                            else -> "暂停队列"
+                        },
+                        fontSize = 13.sp,
+                    )
+                }
             }
             if (summary.pending > 0 || failedTasks.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -222,15 +254,18 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             }
             if (tasks.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                val limit = if (showAllTasks) tasks.size else 2
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (task in tasks.take(limit)) {
+                    for (task in tasks.take(2)) {
                         TaskRow(task = task, vm = vm)
                     }
                 }
                 if (tasks.size > 2) {
-                    TextButton(onClick = { showAllTasks = !showAllTasks }, contentPadding = PaddingValues(0.dp)) {
-                        Text(if (showAllTasks) "收起" else "显示全部 ${tasks.size} 条", fontSize = 12.sp)
+                    TextButton(onClick = { showQueueFull = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text("查看全部任务（${tasks.size} 条）→", fontSize = 12.sp)
+                    }
+                } else {
+                    TextButton(onClick = { showQueueFull = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text("查看完整队列 →", fontSize = 12.sp)
                     }
                 }
             }
@@ -462,6 +497,76 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     }
 
     if (showDoctor) DoctorDialog(vm, onClose = { showDoctor = false })
+}
+
+@Composable
+private fun QueueFullPage(vm: MainViewModel, onBack: () -> Unit) {
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val runtime by vm.runtime.collectAsStateWithLifecycle()
+    val summary by vm.summary.collectAsStateWithLifecycle()
+    val failedTasks by vm.failedTasks.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Rounded.ArrowBack, "返回设置", tint = Amber)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("全部传输任务", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    when {
+                        runtime.paused -> "已暂停 · 待传 ${summary.pending} · 失败 ${summary.failed} · 已完成 ${summary.completed}"
+                        runtime.running -> "正在传输 · ${runtime.activeName} ${(runtime.activeProgress * 100).toInt()}% · ${formatSpeed(runtime.speedBytesPerSec)} · 剩 ${formatEta(runtime.etaSeconds)}"
+                        else -> "待传 ${summary.pending} · 失败 ${summary.failed} · 已完成 ${summary.completed}"
+                    },
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (summary.pending > 0 || runtime.running || runtime.paused) {
+                Button(
+                    onClick = { vm.setQueuePaused(!settings.queuePaused) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) { Text(if (settings.queuePaused) "继续传输" else "暂停队列", fontSize = 12.sp) }
+            }
+            if (failedTasks.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { failedTasks.forEach { vm.retryTask(it.id) } },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) { Text("重试全部失败 (${failedTasks.size})", fontSize = 12.sp) }
+            }
+            if (summary.pending > 0) {
+                OutlinedButton(
+                    onClick = { vm.cancelAllPending() },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) { Text("取消全部待传", fontSize = 12.sp) }
+            }
+        }
+        if (tasks.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("还没有传输任务。", color = TextMuted, fontSize = 13.sp)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(tasks, key = { it.id }) { task -> TaskRow(task = task, vm = vm) }
+            }
+        }
+    }
 }
 
 @Composable

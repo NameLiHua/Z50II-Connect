@@ -89,7 +89,7 @@ class ThumbRepository(
         var bytes: ByteArray? = null
         var firstError: Throwable? = null
         try {
-            bytes = scheduler.submit(PtpScheduler.PRIORITY_VISIBLE_THUMB) { client -> client.getThumb(obj.handle) }.await()
+            bytes = scheduler.submit(PtpScheduler.PRIORITY_VISIBLE_THUMB) { client -> client.getThumb(obj.handle) }.awaitOrCancel()
             if (bytes.isEmpty()) bytes = null
         } catch (e: CancellationException) {
             throw e
@@ -98,7 +98,7 @@ class ThumbRepository(
         }
         if (bytes == null) {
             try {
-                bytes = scheduler.submit(PtpScheduler.PRIORITY_VISIBLE_THUMB) { client -> client.getLargeThumbnail(obj.handle) }.await()
+                bytes = scheduler.submit(PtpScheduler.PRIORITY_VISIBLE_THUMB) { client -> client.getLargeThumbnail(obj.handle) }.awaitOrCancel()
                 if (bytes.isEmpty()) bytes = null
             } catch (e: CancellationException) {
                 throw e
@@ -121,7 +121,7 @@ class ThumbRepository(
         var bytes: ByteArray? = null
         var firstError: Throwable? = null
         try {
-            bytes = scheduler.submit(PtpScheduler.PRIORITY_PREVIEW) { client -> client.getLargeThumbnail(obj.handle) }.await()
+            bytes = scheduler.submit(PtpScheduler.PRIORITY_PREVIEW) { client -> client.getLargeThumbnail(obj.handle) }.awaitOrCancel()
             if (bytes.isEmpty()) bytes = null
         } catch (e: CancellationException) {
             throw e
@@ -130,7 +130,7 @@ class ThumbRepository(
         }
         if (bytes == null) {
             try {
-                bytes = scheduler.submit(PtpScheduler.PRIORITY_PREVIEW) { client -> client.getThumb(obj.handle) }.await()
+                bytes = scheduler.submit(PtpScheduler.PRIORITY_PREVIEW) { client -> client.getThumb(obj.handle) }.awaitOrCancel()
                 if (bytes.isEmpty()) bytes = null
             } catch (e: CancellationException) {
                 throw e
@@ -144,6 +144,17 @@ class ThumbRepository(
             return null
         }
         return cache.put(key, true, bytes)
+    }
+
+    /**
+     * Cancelling the waiting coroutine cancels the queued scheduler job too, so fast grid flings
+     * and rapid preview swipes do not leave off-screen thumbnail requests clogging the PTP channel.
+     */
+    private suspend fun <T> Deferred<T>.awaitOrCancel(): T = try {
+        await()
+    } catch (e: CancellationException) {
+        cancel()
+        throw e
     }
 
     companion object {

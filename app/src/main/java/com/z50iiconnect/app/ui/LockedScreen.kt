@@ -19,8 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,13 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z50iiconnect.app.data.CameraObjectEntity
+import com.z50iiconnect.app.data.ObjectKeys
+import com.z50iiconnect.app.data.TaskStatus
 import com.z50iiconnect.app.ptp.ConnectionState
 import com.z50iiconnect.app.ui.theme.Amber
 import com.z50iiconnect.app.ui.theme.Ink
@@ -67,11 +69,14 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val baselineCount by vm.baselineCount.collectAsStateWithLifecycle()
     val runtime by vm.runtime.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
     val connected = conn is ConnectionState.Connected
     val importedCount = protectedObjects.count { it.imported }
-    val queueCount = protectedObjects.count { !it.imported }
+    val pendingCount = protectedObjects.count { !it.imported }
+    val failedLocked = tasks.filter { it.mode == ObjectKeys.MODE_LOCKED && it.status == TaskStatus.FAILED }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val sortedProtected = remember(protectedObjects) {
         protectedObjects.sortedWith(
             compareByDescending<CameraObjectEntity> { it.captureTimeMs ?: 0L }.thenByDescending { it.handle },
@@ -81,49 +86,38 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 110.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("锁定照片", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("相机上用「保护」键标记的照片。", color = TextMuted, fontSize = 12.sp)
-            }
+            Text("锁定照片", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
 
-        item {
-            ZCard(color = if (settings.importPreviouslyLocked) OkGreen.copy(alpha = 0.10f) else com.z50iiconnect.app.ui.theme.Surface1) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("导入之前锁定的图片", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (settings.importPreviouslyLocked)
-                                "已开启：所有未导入的锁定照片都会传，包括旧照片。"
-                            else
-                                "已关闭：现有锁定照片不传，只传之后新锁定的照片。",
-                            color = if (settings.importPreviouslyLocked) Amber else TextMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Switch(
-                        checked = settings.importPreviouslyLocked,
-                        onCheckedChange = { vm.setImportPreviouslyLocked(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Amber),
-                    )
-                }
-                if (baselineCount > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("已记录 $baselineCount 张当前锁定照片为不导入", color = TextMuted, fontSize = 11.sp)
-                }
-            }
-        }
-
+        // Compact summary + primary action; detailed knobs live in the collapsible settings card.
         item {
             ZCard {
-                Text("传输锁定内容", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "锁定 ${protectedObjects.size} · 待处理 $pendingCount · 已导入 $importedCount",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                        )
+                        if (summary.pending > 0 || runtime.running || runtime.waitingForCamera || runtime.paused) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                when {
+                                    runtime.paused -> "队列已暂停（队列剩 ${summary.pending} 项）"
+                                    runtime.waitingForCamera -> "队列剩 ${summary.pending} 项，等待相机重连后续传"
+                                    runtime.running -> "正在传输：${runtime.activeName.ifBlank { "…" }} ${(runtime.activeProgress * 100).toInt()}%（剩 ${summary.pending} 项）"
+                                    else -> "队列剩 ${summary.pending} 项"
+                                },
+                                color = Amber,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = { vm.startLockedScan() },
@@ -139,22 +133,14 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         }
                         Text(if (locked.scanning) "扫描中…" else "扫描并传输锁定照片", fontSize = 13.sp)
                     }
-                    OutlinedButton(onClick = { confirmReset = true }, enabled = !locked.scanning) {
-                        Text("重置基线", fontSize = 13.sp)
-                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DeleteAfterTransferChip(
-                        checked = settings.deleteAfterLocked,
-                        onCheckedChange = { vm.setDeleteAfterLocked(it) },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (settings.deleteAfterLocked) "锁定照片传完后删相机原片" else "默认保留相机原片",
-                        color = if (settings.deleteAfterLocked) WarnRed else TextMuted,
-                        fontSize = 11.sp,
-                    )
+                if (failedLocked.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { failedLocked.forEach { vm.retryTask(it.id) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) { Text("重试全部失败 (${failedLocked.size})", fontSize = 12.sp, color = WarnRed) }
                 }
                 if (locked.scanning) {
                     Spacer(Modifier.height(10.dp))
@@ -175,51 +161,82 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     )
                 }
                 if (locked.lastResult.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(locked.lastResult, color = OkGreen, fontSize = 12.sp, lineHeight = 17.sp)
                 }
                 if (locked.error?.isNotBlank() == true) {
                     Spacer(Modifier.height(8.dp))
                     Text(locked.error ?: "", color = WarnRed, fontSize = 12.sp, lineHeight = 17.sp)
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("锁定增量监听", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                        Text("保持连接时，新锁定的照片会自动加入传输。", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = settings.lockedWatchEnabled,
-                        onCheckedChange = { vm.setLockedWatchEnabled(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Amber),
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("重置基线不会删除已导入照片；之后下次扫描会把当前锁定照片重新记为不导入。", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
             }
         }
 
+        // Collapsible settings: baseline, watch, delete-after-transfer.
         item {
-            ZCard(color = Surface2, padding = PaddingValues(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("锁定照片总览", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text("共 ${protectedObjects.size} 张 · 已导入 $importedCount · 未导入/待处理 ${(queueCount - summary.pending.coerceAtLeast(0)).coerceAtLeast(0)}", color = TextMuted, fontSize = 12.sp)
-                        if (summary.pending > 0 || runtime.running || runtime.waitingForCamera) {
-                            Spacer(Modifier.height(4.dp))
+            ZCard(padding = PaddingValues(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { showSettings = !showSettings },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("锁定设置", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    if (!showSettings) {
+                        Text(
+                            "监听${if (settings.lockedWatchEnabled) "开" else "关"} · 传完删除${if (settings.deleteAfterLocked) "开" else "关"}",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Icon(if (showSettings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = TextMuted)
+                }
+                if (showSettings) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("导入之前锁定的图片", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             Text(
-                                when {
-                                    runtime.waitingForCamera -> "传输队列有 ${summary.pending} 项，正在等待相机重新连上后自动续传"
-                                    runtime.running -> "正在传输：${runtime.activeName.ifBlank { "…" }} ${(runtime.activeProgress * 100).toInt()}%（队列剩 ${summary.pending} 项）"
-                                    else -> "队列剩 ${summary.pending} 项"
-                                },
-                                color = Amber,
+                                if (settings.importPreviouslyLocked) "开启：所有未导入的锁定照片都会传"
+                                else "关闭：只传之后新锁定的照片",
+                                color = if (settings.importPreviouslyLocked) Amber else TextMuted,
                                 fontSize = 11.sp,
                             )
                         }
+                        Switch(
+                            checked = settings.importPreviouslyLocked,
+                            onCheckedChange = { vm.setImportPreviouslyLocked(it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Amber),
+                        )
                     }
+                    if (baselineCount > 0) {
+                        Text("已记录 $baselineCount 张当前锁定照片为不导入", color = TextMuted, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("锁定增量监听", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text("新锁定照片自动入队，重连后自动补扫", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
+                        }
+                        Switch(
+                            checked = settings.lockedWatchEnabled,
+                            onCheckedChange = { vm.setLockedWatchEnabled(it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Amber),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DeleteAfterTransferChip(
+                            checked = settings.deleteAfterLocked,
+                            onCheckedChange = { vm.setDeleteAfterLocked(it) },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = { confirmReset = true },
+                            enabled = !locked.scanning,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("重置基线", fontSize = 12.sp) }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("重置基线：之后扫描把当前锁定照片记为不导入，已导入记录保留。", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -247,7 +264,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Text(
                     "重置不会立刻下载或删除任何照片，已导入记录会保留。\n\n" +
                         "重置后，下次扫描会把相机里当前锁定的照片重新记为“不导入”；之后只有新锁定的照片才会自动传输。\n\n" +
-                        "如果你想把以前锁定的旧照片也传回来，不要重置，请打开上面的“导入之前锁定的图片”再扫描。",
+                        "如果你想把以前锁定的旧照片也传回来，不要重置，请打开“导入之前锁定的图片”再扫描。",
                 )
             },
             confirmButton = {
@@ -326,10 +343,6 @@ private fun ProtectedRow(obj: CameraObjectEntity, vm: MainViewModel, connected: 
                             color = if (activeTask.status == "FAILED") WarnRed else Amber,
                             fontSize = 11.sp,
                         )
-                        if (activeTask.status == "FAILED") {
-                            Spacer(Modifier.height(3.dp))
-                            Text("点右侧“重试”或重新扫描锁定照片；失败文件不会影响其他任务。", color = TextMuted, fontSize = 10.sp, lineHeight = 14.sp)
-                        }
                     }
                     else -> Text("未导入", color = TextMuted, fontSize = 11.sp)
                 }

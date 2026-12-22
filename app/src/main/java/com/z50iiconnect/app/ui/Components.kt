@@ -66,6 +66,20 @@ fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+fun formatSpeed(bytesPerSec: Long): String = when {
+    bytesPerSec <= 0L -> "—"
+    bytesPerSec >= 1024L * 1024 -> "%.1f MB/s".format(Locale.US, bytesPerSec / 1024.0 / 1024.0)
+    bytesPerSec >= 1024L -> "%.0f KB/s".format(Locale.US, bytesPerSec / 1024.0)
+    else -> "$bytesPerSec B/s"
+}
+
+fun formatEta(seconds: Long): String = when {
+    seconds < 0L -> "—"
+    seconds >= 3600L -> "%d小时%02d分".format(Locale.US, seconds / 3600L, (seconds % 3600L) / 60L)
+    seconds >= 60L -> "%d分%02d秒".format(Locale.US, seconds / 60L, seconds % 60L)
+    else -> "${seconds}秒"
+}
+
 fun formatDate(ms: Long?): String {
     if (ms == null || ms <= 0) return "—"
     return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ms))

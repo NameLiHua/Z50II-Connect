@@ -32,7 +32,7 @@ class AppGraph private constructor(context: Context) {
     val scheduler = PtpScheduler { connection.currentClient() }
     val thumbs = ThumbRepository(connection, scheduler, thumbCache, log)
     val index = IndexRepository(db, connection, scheduler, log)
-    val transfer = TransferManager(appContext, db, connection, scheduler, settings, log)
+    val transfer = TransferManager(appContext, db, connection, scheduler, settings, log, thumbCache)
     val live = LiveCaptureEngine(db, connection, scheduler, transfer, settings, log)
 
     init {

@@ -25,6 +25,7 @@ data class AppSettings(
     val deleteAfterLocked: Boolean = false,
     val deleteAfterLive: Boolean = false,
     val darkTheme: Boolean = false,
+    val queuePaused: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -53,6 +54,7 @@ class SettingsStore(context: Context) {
         deleteAfterLocked = prefs.getBoolean(KEY_DELETE_LOCKED, false),
         deleteAfterLive = prefs.getBoolean(KEY_DELETE_LIVE, false),
         darkTheme = prefs.getBoolean(KEY_DARK_THEME, false),
+        queuePaused = prefs.getBoolean(KEY_QUEUE_PAUSED, false),
     )
 
     private inline fun edit(crossinline block: (SharedPreferences.Editor) -> Unit) {
@@ -75,6 +77,7 @@ class SettingsStore(context: Context) {
     fun setDeleteAfterLocked(value: Boolean) = edit { it.putBoolean(KEY_DELETE_LOCKED, value) }
     fun setDeleteAfterLive(value: Boolean) = edit { it.putBoolean(KEY_DELETE_LIVE, value) }
     fun setDarkTheme(value: Boolean) = edit { it.putBoolean(KEY_DARK_THEME, value) }
+    fun setQueuePaused(value: Boolean) = edit { it.putBoolean(KEY_QUEUE_PAUSED, value) }
 
     fun rememberSuccess(topology: String, host: String, port: Int, ssid: String = "") = edit {
         it.putString(KEY_LAST_TOPOLOGY, topology)
@@ -111,5 +114,6 @@ class SettingsStore(context: Context) {
         private const val KEY_DELETE_LOCKED = "delete_after_locked"
         private const val KEY_DELETE_LIVE = "delete_after_live"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_QUEUE_PAUSED = "queue_paused"
     }
 }

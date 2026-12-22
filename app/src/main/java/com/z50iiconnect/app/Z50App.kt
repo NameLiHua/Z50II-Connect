@@ -21,7 +21,7 @@ class Z50App : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.22)
+                    .maxSizePercent(0.25)
                     .build()
             }
             // Thumbnails already live in our own durable LRU disk cache; avoid a second copy in Coil.

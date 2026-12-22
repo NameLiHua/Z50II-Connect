@@ -13,6 +13,7 @@ import com.z50iiconnect.app.data.LockedCardStateEntity
 import com.z50iiconnect.app.data.ObjectKeys
 import com.z50iiconnect.app.data.SettingsStore
 import com.z50iiconnect.app.data.TaskStatus
+import com.z50iiconnect.app.data.ThumbCache
 import com.z50iiconnect.app.data.TransferTaskEntity
 import com.z50iiconnect.app.ptp.ConnectionManager
 import com.z50iiconnect.app.ptp.ConnectionState
@@ -26,6 +27,7 @@ import com.z50iiconnect.ptp.logic.LockedPlanner
 import com.z50iiconnect.ptp.logic.LogicalFingerprint
 import com.z50iiconnect.ptp.logic.MediaKinds
 import com.z50iiconnect.ptp.logic.MediaValidator
+import com.z50iiconnect.ptp.logic.NefEmbeddedJpeg
 import com.z50iiconnect.ptp.logic.ObjectKind
 import com.z50iiconnect.ptp.logic.RetryPolicy
 import com.z50iiconnect.ptp.logic.Sha256
@@ -67,6 +69,9 @@ data class TransferRuntimeState(
     val activeProgress: Float = 0f,
     val activeMode: String = "",
     val message: String = "",
+    val paused: Boolean = false,
+    val speedBytesPerSec: Long = 0L,
+    val etaSeconds: Long = -1L,
 )
 
 data class TransferSummary(
@@ -101,6 +106,7 @@ class TransferManager(
     private val scheduler: PtpScheduler,
     private val settings: SettingsStore,
     private val log: DiagnosticLog,
+    private val thumbCache: ThumbCache,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val workerLock = Any()
@@ -129,12 +135,30 @@ class TransferManager(
             connection.state.collect { st ->
                 if (st is ConnectionState.Connected) {
                     val dao = db.transferDao()
-                    dao.resetInterruptedToQueued(System.currentTimeMillis())
-                    if (dao.countPending() > 0) {
-                        _runtime.update { it.copy(waitingForCamera = false, message = "相机已连接，准备继续队列") }
-                        ensureWorker()
+                    val wasPaused = settings.current.queuePaused
+                    if (!wasPaused) {
+                        dao.resetInterruptedToQueued(System.currentTimeMillis())
+                        if (dao.countPending() > 0) {
+                            _runtime.update { it.copy(waitingForCamera = false, message = "相机已连接，准备继续队列") }
+                            ensureWorker()
+                        }
+                    } else {
+                        _runtime.update { it.copy(paused = true, running = false, waitingForCamera = false, message = "队列已暂停（已落盘进度保留）") }
                     }
                     scope.launch { drainPendingCameraDeletes() }
+                    // Reconnect fallback: event delivery can be missed while the link is down, so if the
+                    // user had locked-watch enabled, re-scan once after the link stabilises.
+                    if (settings.current.lockedWatchEnabled) {
+                        scope.launch {
+                            delay(1200)
+                            if (connection.state.value is ConnectionState.Connected &&
+                                settings.current.lockedWatchEnabled &&
+                                !_lockedState.value.scanning
+                            ) {
+                                startLockedScan()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -177,7 +201,38 @@ class TransferManager(
         }
     }
 
+    fun setQueuePaused(paused: Boolean) {
+        settings.setQueuePaused(paused)
+        if (paused) {
+            _runtime.update {
+                it.copy(
+                    paused = true,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
+                    message = "队列已暂停（已落盘进度保留）",
+                )
+            }
+            log.i(TAG, "用户暂停传输队列")
+        } else {
+            _runtime.update {
+                it.copy(paused = false, waitingForCamera = false, message = "继续传输队列")
+            }
+            log.i(TAG, "用户继续传输队列")
+            scope.launch {
+                val pending = db.transferDao().countPending()
+                if (pending > 0) {
+                    if (connection.currentClient() != null) ensureWorker()
+                    else _runtime.update { it.copy(waitingForCamera = true, running = false, message = "有 $pending 项待续传，等待相机连接") }
+                }
+            }
+        }
+    }
+
     fun ensureWorker() {
+        if (settings.current.queuePaused) {
+            _runtime.update { it.copy(running = false, paused = true, message = "队列已暂停（已落盘进度保留）") }
+            return
+        }
         synchronized(workerLock) {
             if (workerJob?.isActive == true) return
             workerJob = scope.launch { runWorker() }
@@ -302,6 +357,12 @@ class TransferManager(
     private suspend fun runWorker() {
         try {
             while (currentCoroutineContext().isActive) {
+                if (settings.current.queuePaused) {
+                    _runtime.value = TransferRuntimeState(
+                        running = false, paused = true, message = "队列已暂停（已落盘进度保留）",
+                    )
+                    break
+                }
                 val runnable = db.transferDao().getRunnable()
                 if (runnable.isEmpty()) {
                     _runtime.value = TransferRuntimeState(running = false)
@@ -326,10 +387,17 @@ class TransferManager(
                     activeProgress = task.progress,
                     activeMode = task.mode,
                     message = if (task.committedOffset > 0) "从中断处继续：${task.committedOffset / 1024}KB 已落盘" else "开始传输",
+                    paused = false,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
                 )
                 performTask(task)
                 _runtime.update {
-                    it.copy(activeTaskId = null, activeName = "", activeProgress = 0f, message = "")
+                    it.copy(
+                        activeTaskId = null, activeName = "", activeProgress = 0f,
+                        speedBytesPerSec = 0L, etaSeconds = -1L,
+                        message = if (settings.current.queuePaused) "队列已暂停（已落盘进度保留）" else "",
+                    )
                 }
             }
         } catch (e: CancellationException) {
@@ -337,12 +405,18 @@ class TransferManager(
         } catch (e: Throwable) {
             log.e(TAG, "传输工作线程异常", e)
         } finally {
-            _runtime.update { it.copy(running = false, activeTaskId = null, waitingForCamera = false) }
+            _runtime.update {
+                it.copy(
+                    running = false, activeTaskId = null, waitingForCamera = false,
+                    paused = settings.current.queuePaused,
+                    speedBytesPerSec = 0L, etaSeconds = -1L,
+                )
+            }
             synchronized(workerLock) { workerJob = null }
             // Close the enqueue-vs-exit race: if work arrived while the worker was winding down, restart.
             scope.launch {
                 delay(80)
-                if (db.transferDao().countPending() > 0 && connection.currentClient() != null) ensureWorker()
+                if (!settings.current.queuePaused && db.transferDao().countPending() > 0 && connection.currentClient() != null) ensureWorker()
             }
         }
     }
@@ -385,9 +459,31 @@ class TransferManager(
         }
         val policy = ChunkPolicy(initialBytes = startChunk, maxBytes = 4 shl 20, minBytes = 64 shl 10)
         var attempts = current.attempts
+        var smoothedSpeed = 0.0
+        var lastSampleAt = System.currentTimeMillis()
+        var lastSampleBytes = committed
 
         while (true) {
             if (currentCoroutineContext().let { !it.isActive }) return
+            if (settings.current.queuePaused) {
+                // Pause at a chunk boundary: all bytes up to committed are already fsync'd to the .part file,
+                // so resuming (even after process death) continues exactly from this offset.
+                if (committed < total) {
+                    dao.updateProgress(
+                        id, if (committed > 0) TaskStatus.PARTIAL else TaskStatus.QUEUED,
+                        committed, policy.currentBytes, attempts, null, System.currentTimeMillis(),
+                    )
+                }
+                _runtime.update {
+                    it.copy(
+                        paused = true, activeTaskId = id, activeName = current.filename,
+                        activeProgress = if (total > 0) committed.toFloat() / total else 0f,
+                        speedBytesPerSec = 0L, etaSeconds = -1L,
+                        message = "已暂停 ${current.filename}（${committed / 1024}KB 已落盘）",
+                    )
+                }
+                return
+            }
             val fresh = dao.get(id)
             if (fresh == null || fresh.status == TaskStatus.CANCELLED) {
                 runCatching { partFile.delete() }
@@ -430,6 +526,17 @@ class TransferManager(
                 committed = (committed + n).coerceAtMost(total)
                 runCatching { RandomAccessFile(partFile, "rw").use { it.fd.sync() } }
                 policy.onChunkSuccess()
+                val nowMs = System.currentTimeMillis()
+                val dtMs = nowMs - lastSampleAt
+                if (dtMs >= 350) {
+                    val inst = (committed - lastSampleBytes) * 1000.0 / dtMs.toDouble()
+                    smoothedSpeed = if (smoothedSpeed <= 0.0) inst else smoothedSpeed * 0.65 + inst * 0.35
+                    lastSampleAt = nowMs
+                    lastSampleBytes = committed
+                }
+                val etaSec = if (smoothedSpeed > 1024.0 && committed < total) {
+                    ((total - committed) / smoothedSpeed).toLong().coerceAtLeast(1L)
+                } else -1L
                 val nextStatus = if (committed >= total) TaskStatus.VERIFYING else TaskStatus.PARTIAL
                 dao.updateProgress(id, nextStatus, committed, policy.currentBytes, attempts, null, System.currentTimeMillis())
                 _runtime.update {
@@ -438,6 +545,9 @@ class TransferManager(
                         activeName = current.filename,
                         activeProgress = if (total > 0) committed.toFloat() / total.toFloat() else 1f,
                         message = "正在传输 ${current.filename}",
+                        paused = false,
+                        speedBytesPerSec = smoothedSpeed.toLong(),
+                        etaSeconds = etaSec,
                     )
                 }
             } catch (e: CancellationException) {
@@ -476,6 +586,7 @@ class TransferManager(
                     _runtime.update { it.copy(waitingForCamera = true, message = "连接中断，等待相机重连后从 ${committed / 1024}KB 继续：${current.filename}") }
                     connection.state.filterIsInstance<ConnectionState.Connected>().first()
                     _runtime.update { it.copy(waitingForCamera = false) }
+                    if (settings.current.queuePaused) continue
                     delay(300)
                 } else {
                     delay(RetryPolicy.backoffMs(attempts))
@@ -536,6 +647,16 @@ class TransferManager(
                 ),
             )
             db.objectDao().markImported(current.cameraKey, current.remoteFingerprint, sha, now)
+        }
+        // For RAW (NEF/NRW/DNG), cache the embedded JPEG preview as the large thumbnail so preview stays
+        // sharp and fully offline after import without another PTP round-trip.
+        if (MediaKinds.isRaw(current.ext)) {
+            runCatching {
+                val jpeg = withContext(Dispatchers.IO) { NefEmbeddedJpeg.extract(partFile) } ?: return@runCatching
+                val key = thumbCache.keyFor(current.cameraKey, current.storageId, current.remoteFingerprint)
+                thumbCache.put(key, true, jpeg)
+                log.i(TAG, "已缓存 RAW 内嵌预览 ${jpeg.size / 1024}KB：${current.filename}")
+            }.onFailure { log.w(TAG, "RAW 内嵌预览提取失败 ${current.filename}：${it.message}") }
         }
         runCatching { partFile.delete() }
         log.i(TAG, "传输完成 ${current.filename} size=$total attempts=$attempts sha=$sha uri=$uri")

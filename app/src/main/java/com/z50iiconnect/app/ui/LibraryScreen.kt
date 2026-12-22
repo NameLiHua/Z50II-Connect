@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -57,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z50iiconnect.app.BuildConfig
 import com.z50iiconnect.app.data.CameraObjectEntity
 import com.z50iiconnect.app.data.IndexCounts
+import com.z50iiconnect.app.data.TaskStatus
 import com.z50iiconnect.app.ptp.ConnectionState
 import com.z50iiconnect.app.ptp.IndexSyncState
 import com.z50iiconnect.ptp.logic.MediaKinds
@@ -89,13 +95,19 @@ import com.z50iiconnect.app.ui.theme.TextMuted
 import com.z50iiconnect.app.ui.theme.TrackColor
 import com.z50iiconnect.app.ui.theme.WarnRed
 import com.z50iiconnect.app.ui.theme.Z50Theme
+import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class BrowseFilter(val label: String) {
     PHOTO("全部照片"),
     JPEG("JPG / HEIF"),
     RAW("NEF 原片"),
     VIDEO("视频"),
+    UNIMPORTED("未导入"),
+    LOCKED("已锁定"),
 }
 
 @Composable
@@ -109,16 +121,18 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     var filter by remember { mutableStateOf(BrowseFilter.PHOTO) }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var previewKey by remember { mutableStateOf<String?>(null) }
+    var previewSelectionMode by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
     val connected = state as? ConnectionState.Connected
     val stage = BuildConfig.STAGE
     val filters = remember(stage) {
-        if (stage >= 25) listOf(BrowseFilter.PHOTO, BrowseFilter.JPEG, BrowseFilter.RAW, BrowseFilter.VIDEO)
-        else listOf(BrowseFilter.PHOTO, BrowseFilter.JPEG, BrowseFilter.RAW)
+        val base = listOf(BrowseFilter.PHOTO, BrowseFilter.JPEG, BrowseFilter.RAW)
+        val withVideo = if (stage >= 25) base + BrowseFilter.VIDEO else base
+        withVideo + BrowseFilter.UNIMPORTED + BrowseFilter.LOCKED
     }
     val visible = remember(objects, filter) {
-        when (filter) {
+        val filtered = when (filter) {
             // ext is stored uppercase (JPG/NEF/...); compare via MediaKinds so case never matters.
             BrowseFilter.PHOTO -> objects.filter { !it.isVideo && it.kindEnum.name != "OTHER" }
             BrowseFilter.JPEG -> objects.filter {
@@ -127,8 +141,19 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             }
             BrowseFilter.RAW -> objects.filter { MediaKinds.isRaw(it.ext) }
             BrowseFilter.VIDEO -> objects.filter { it.isVideo }
+            BrowseFilter.UNIMPORTED -> objects.filter { !it.imported && it.kindEnum.name != "OTHER" }
+            BrowseFilter.LOCKED -> objects.filter { it.isProtected }
         }
+        filtered.sortedWith(
+            compareByDescending<CameraObjectEntity> { it.captureTimeMs ?: 0L }.thenByDescending { it.handle },
+        )
     }
+    val groupedByDay = remember(visible) {
+        visible.groupBy { dayLabel(it.captureTimeMs ?: 0L) }.toList()
+    }
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(filter) { gridState.scrollToItem(0) }
     val selectionMode = selection.isNotEmpty()
     val selectedObjects = remember(selection, objects) { objects.filter { it.key in selection } }
 
@@ -266,29 +291,53 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 104.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(visible, key = { it.key }) { obj ->
-                        val selected = obj.key in selection
-                        ThumbCell(
-                            obj = obj,
-                            vm = vm,
-                            selected = selected,
-                            selectionMode = selectionMode,
-                            onClick = {
-                                if (selectionMode) {
-                                    selection = if (selected) selection - obj.key else selection + obj.key
-                                } else {
+                    groupedByDay.forEach { (day, dayItems) ->
+                        item(key = "day_$day", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                "$day · ${dayItems.size}",
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(dayItems, key = { it.key }) { obj ->
+                            val selected = obj.key in selection
+                            ThumbCell(
+                                obj = obj,
+                                vm = vm,
+                                selected = selected,
+                                selectionMode = selectionMode,
+                                onClick = {
+                                    previewSelectionMode = selectionMode
                                     previewKey = obj.key
-                                }
-                            },
-                            onLongClick = {
-                                selection = if (selected) selection - obj.key else selection + obj.key
-                            },
-                        )
+                                },
+                                onToggleSelect = {
+                                    selection = if (selected) selection - obj.key else selection + obj.key
+                                },
+                            )
+                        }
+                    }
+                }
+                if (gridState.firstVisibleItemIndex > 2) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Surface1,
+                        contentColor = Amber,
+                        border = BorderStroke(1.dp, BorderColor),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(14.dp)
+                            .clickable { scope.launch { gridState.animateScrollToItem(0) } },
+                    ) {
+                        Text("↑ 跳到最新", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -333,8 +382,24 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             startKey = pk,
             vm = vm,
             deleteAfter = settings.deleteAfterBrowse,
-            onClose = { previewKey = null },
+            selectionKeys = if (previewSelectionMode || selection.isNotEmpty()) selection else null,
+            onToggleSelection = { obj ->
+                selection = if (obj.key in selection) selection - obj.key else selection + obj.key
+            },
+            onClose = { previewKey = null; previewSelectionMode = false },
         )
+    }
+}
+
+private fun dayLabel(ms: Long): String {
+    if (ms <= 0L) return "未知日期"
+    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    val day = fmt.format(Date(ms))
+    val now = System.currentTimeMillis()
+    return when (day) {
+        fmt.format(Date(now)) -> "今天"
+        fmt.format(Date(now - 24L * 60 * 60 * 1000)) -> "昨天"
+        else -> day
     }
 }
 
@@ -346,7 +411,7 @@ private fun ThumbCell(
     selected: Boolean,
     selectionMode: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onToggleSelect: () -> Unit,
 ) {
     val conn by vm.connectionState.collectAsStateWithLifecycle()
     val connected = conn is ConnectionState.Connected
@@ -366,7 +431,7 @@ private fun ThumbCell(
             .clip(shape)
             .background(com.z50iiconnect.app.ui.theme.Surface2)
             .then(if (selected) Modifier.border(2.dp, Amber, shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(onClick = onClick, onLongClick = onToggleSelect),
     ) {
         val f = file
         if (f != null) {
@@ -398,12 +463,17 @@ private fun ThumbCell(
         // Top-right: selection check or lock mark
         if (selectionMode) {
             Box(
-                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape)
-                    .background(if (selected) Amber else PhotoTagBackground.copy(alpha = 0.6f))
-                    .border(1.dp, if (selected) Amber else Color.White.copy(alpha = 0.5f), CircleShape),
+                modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(32.dp).clip(CircleShape).clickable(onClick = onToggleSelect),
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = Ink, modifier = Modifier.size(16.dp))
+                Box(
+                    modifier = Modifier.size(21.dp).clip(CircleShape)
+                        .background(if (selected) Amber else PhotoTagBackground.copy(alpha = 0.65f))
+                        .border(1.dp, if (selected) Amber else Color.White.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Icon(Icons.Rounded.CheckCircle, "已选中", tint = Ink, modifier = Modifier.size(17.dp))
+                }
             }
         } else if (obj.isProtected) {
             Box(
@@ -483,6 +553,8 @@ fun PhotoPreviewOverlay(
     vm: MainViewModel,
     deleteAfter: Boolean,
     lockedMode: Boolean = false,
+    selectionKeys: Set<String>? = null,
+    onToggleSelection: ((CameraObjectEntity) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     if (objects.isEmpty()) {
@@ -502,19 +574,30 @@ fun PhotoPreviewOverlay(
     }
     val page = pagerState.currentPage.coerceIn(0, objects.lastIndex)
     val latest = objects[page]
+    // Warm the neighbouring full previews so a swipe usually hits the on-disk cache immediately.
+    // Cancelling this effect (fast swiping / closing) cancels the queued PTP jobs via ThumbRepository.
+    LaunchedEffect(page, connected, objects.size) {
+        if (!connected) return@LaunchedEffect
+        for (idx in listOf(page + 1, page - 1)) {
+            if (idx in objects.indices) {
+                launch { vm.loadLarge(objects[idx]) }
+            }
+        }
+    }
     val activeTask = tasks.firstOrNull {
         it.cameraKey == latest.cameraKey && it.storageId == latest.storageId &&
-            it.handle == latest.handle && it.totalBytes == latest.size
+            it.handle == latest.handle && it.totalBytes == latest.size &&
+            it.status != TaskStatus.CANCELLED
     }
     val useDelete = deleteAfter
 
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
     ) {
         Z50Theme(darkTheme = true) {
             Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF08090B)) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     // Top bar
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "返回", tint = Color.White) }
@@ -545,6 +628,16 @@ fun PhotoPreviewOverlay(
                             Pill("已锁定", Amber, icon = Icons.Rounded.Lock)
                             Spacer(Modifier.width(8.dp))
                         }
+                        if (selectionKeys != null && onToggleSelection != null) {
+                            val checked = latest.key in selectionKeys
+                            IconButton(onClick = { onToggleSelection(latest) }) {
+                                Icon(
+                                    if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline,
+                                    contentDescription = if (checked) "取消选中" else "选中",
+                                    tint = if (checked) Amber else Color.White,
+                                )
+                            }
+                        }
                     }
 
                     // Swipeable image area
@@ -562,14 +655,14 @@ fun PhotoPreviewOverlay(
                     // or clip the button; the full-width 48dp button stays reachable above the nav bar.
                     Surface(color = Surface1, modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.Top) {
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         when {
-                                            activeTask != null && (activeTask.status == "IN_PROGRESS" || activeTask.status == "PARTIAL" || activeTask.status == "WAITING_RETRY") ->
+                                            activeTask != null && activeTask.status in TaskStatus.IN_PROGRESS ->
                                                 "${statusLabel(activeTask.status)} · ${(activeTask.progress * 100).toInt()}%（${formatBytes(activeTask.committedOffset)} / ${formatBytes(activeTask.totalBytes)}）"
                                             activeTask?.status == "FAILED" -> "上次传输失败：${activeTask.error ?: "未知原因"}"
                                             activeTask?.status == "COMPLETED" && activeTask.deleteAfterTransfer -> when {
@@ -588,7 +681,10 @@ fun PhotoPreviewOverlay(
                                             else -> Amber
                                         },
                                         fontSize = 13.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
@@ -598,7 +694,7 @@ fun PhotoPreviewOverlay(
                                     )
                                     if (useDelete && !latest.imported && activeTask == null) {
                                         Spacer(Modifier.height(2.dp))
-                                        Text("提示：下载校验成功后会删除这张相机原片", color = WarnRed, fontSize = 11.sp)
+                                        Text("提示：下载校验成功后会删除这张相机原片", color = WarnRed, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 if (latest.imported || activeTask?.status == "COMPLETED") {
@@ -611,11 +707,12 @@ fun PhotoPreviewOverlay(
                                 activeTask?.status == "FAILED" -> {
                                     Button(
                                         onClick = { vm.retryTask(activeTask.id) },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     ) {
                                         Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("重试这个文件", fontSize = 14.sp)
+                                        Text("重试这个文件", fontSize = 14.sp, lineHeight = 20.sp)
                                     }
                                 }
                                 !latest.imported && activeTask == null -> {
@@ -625,20 +722,22 @@ fun PhotoPreviewOverlay(
                                             vm.ensureServiceForTransfer()
                                         },
                                         enabled = connected && latest.infoLoaded && latest.size > 0,
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     ) {
                                         Icon(Icons.Rounded.CloudDownload, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (useDelete) "下载后删原片" else "下载原图", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        Text(if (useDelete) "下载后删原片" else "下载原图", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                                     }
                                 }
                                 !latest.imported && activeTask != null -> {
                                     Button(
                                         onClick = {},
                                         enabled = false,
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     ) {
-                                        Text(statusLabel(activeTask.status), fontSize = 14.sp)
+                                        Text(statusLabel(activeTask.status), fontSize = 14.sp, lineHeight = 20.sp)
                                     }
                                 }
                             }

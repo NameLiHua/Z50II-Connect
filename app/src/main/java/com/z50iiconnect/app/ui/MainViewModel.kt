@@ -229,6 +229,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshIndex() = graph.index.refresh()
 
+    suspend fun mediaUriFor(obj: CameraObjectEntity): String? {
+        if (obj.fingerprint.isNotBlank()) {
+            db.ledgerDao().find(obj.cameraKey, obj.fingerprint)?.mediaUri?.let { return it }
+        }
+        return db.transferDao().findActiveOrCompleted(
+            obj.cameraKey, obj.storageId, obj.handle, obj.size,
+        )?.mediaUri
+    }
+
     fun smallCached(obj: CameraObjectEntity): File? = graph.thumbs.cachedSmall(obj)
     fun largeCached(obj: CameraObjectEntity): File? = graph.thumbs.cachedLarge(obj)
     suspend fun loadSmall(obj: CameraObjectEntity): File? = graph.thumbs.smallFile(obj)
@@ -275,6 +284,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun retryTask(id: Long) = graph.transfer.retryTask(id)
+
+    fun setQueuePaused(paused: Boolean) = graph.transfer.setQueuePaused(paused)
 
     fun cancelTask(id: Long) = graph.transfer.cancelTask(id)
 

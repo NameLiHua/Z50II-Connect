@@ -230,3 +230,8 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 ```
 
 （`probe` 支持 `--demo`、`--host`、`--port`、`--guid`、`--name`、`--list`、`--limit`、`--all`、`--download`、`--out`、`--thumb`、`--large-thumb`、`--watch`、`--chunk`、`--timeout`；真机参数与行为未验证。）
+## 2026-12-23 优化第二轮记录
+
+- 单元测试新增 `NefEmbeddedJpegTest`（3 个用例：IFD 链取最大内嵌 JPEG、无 JPEG 返回 null、SubIFD 提取），合计 22/22 通过（PtpIpClientTest 10、PtpProtocolTest 3、TransferLogicTest 6、NefEmbeddedJpegTest 3）。
+- `:app:compileDebugKotlin -Pstage=3` 与 `:app:assembleDebug -Pstage=3` 通过；APK 61,602,627 bytes，SHA-256 前 12 位 `D15937F29B22`，debug 签名校验通过，versionCode 4 / 1.0.0-v3。
+- 待真机验证：预览底部按钮/文字是否完整可见、多选预览勾选、暂停/继续断点续传、速度/ETA 显示、日期分组与新筛选、RAW 离线预览、视频时长/系统播放、锁定页折叠与重连补扫。

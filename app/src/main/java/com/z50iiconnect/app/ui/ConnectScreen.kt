@@ -124,6 +124,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     var passwordInput by rememberSaveable { mutableStateOf("") }
     var pendingAction by remember { mutableStateOf("") }
     var showDoctor by remember { mutableStateOf(false) }
+    var showSteps by rememberSaveable { mutableStateOf(false) }
 
     val busy = state is ConnectionState.Preparing
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -159,12 +160,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("连接 Z50II", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "选一种方式，按卡片上的步骤操作。连接过程会逐步显示 6 个检查点，哪一步失败就给出下一步动作。",
-                    color = TextMuted,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
+                Text("选一种连接方式。", color = TextMuted, fontSize = 12.sp)
             }
         }
 
@@ -204,11 +200,17 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             item {
                 ZCard {
                     Text("相机 → 我的手机热点", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Spacer(Modifier.height(8.dp))
-                    BulletHint("1", "在手机系统里打开「个人热点」（建议选 5GHz 频段，密码至少 8 位）。")
-                    BulletHint("2", "相机：网络菜单 → 连接到智能设备 → Wi‑Fi 连接；如果相机允许选择连接方式，选连接手机热点并输入热点名和密码。若相机只显示自己的 Wi-Fi 名称，说明它只支持相机热点，请改用右侧“手机连相机 Wi-Fi”。")
-                    BulletHint("3", "保持相机停留在 Wi‑Fi 连接界面，回到这里点扫描。")
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = { showSteps = !showSteps }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (showSteps) "收起操作步骤" else "查看操作步骤", fontSize = 12.sp)
+                    }
+                    if (showSteps) {
+                        Spacer(Modifier.height(4.dp))
+                        BulletHint("1", "手机打开「个人热点」（建议 5GHz，密码至少 8 位）。")
+                        BulletHint("2", "相机：网络菜单 → 连接到智能设备 → Wi‑Fi 连接，连接手机热点并输入热点名和密码。相机只显示自己的 Wi-Fi 时改用右侧方式。")
+                        BulletHint("3", "相机停留在 Wi‑Fi 连接界面，回到这里点扫描。")
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { openSystemIntent(context, ConnectionDoctor.actionIntent(context, DoctorAction.OPEN_HOTSPOT_SETTINGS)) },
@@ -281,11 +283,17 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             item {
                 ZCard {
                     Text("相机 Wi-Fi → 我的手机", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Spacer(Modifier.height(8.dp))
-                    BulletHint("1", "相机：网络菜单 → 连接到智能设备 → Wi‑Fi 连接（相机热点模式）。相机屏幕会显示 Wi‑Fi 名称和密码。")
-                    BulletHint("2", "点“扫描相机 Wi-Fi”或在下方直接输入名称；密码填相机屏幕上显示的那一串。")
-                    BulletHint("3", "点“加入并连接”。系统提示“此 WLAN 无法访问互联网”时选择保持连接，不要切回其他 Wi-Fi。")
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = { showSteps = !showSteps }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (showSteps) "收起操作步骤" else "查看操作步骤", fontSize = 12.sp)
+                    }
+                    if (showSteps) {
+                        Spacer(Modifier.height(4.dp))
+                        BulletHint("1", "相机：网络菜单 → 连接到智能设备 → Wi-Fi 连接（相机热点模式），记下屏幕上的 Wi-Fi 名称和密码。")
+                        BulletHint("2", "点“扫描相机 Wi-Fi”或手动输入名称，密码填相机屏幕显示的 8 位密码。")
+                        BulletHint("3", "点“加入并连接”；系统提示“此 WLAN 无法访问互联网”时保持连接。")
+                    }
+                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { requestWifiThen("scan") },
                         enabled = !busy && !scanningWifi,

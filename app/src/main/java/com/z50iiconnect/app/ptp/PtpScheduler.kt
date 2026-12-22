@@ -54,6 +54,7 @@ class PtpScheduler(private val clientProvider: () -> PtpIpClient?) {
                 }
                 queue.poll() as Job<Any?>
             }
+            if (job.result.isCancelled) continue
             val client = clientProvider()
             if (client == null || client.isClosed) {
                 job.result.completeExceptionally(IOException("相机未连接"))
@@ -62,7 +63,7 @@ class PtpScheduler(private val clientProvider: () -> PtpIpClient?) {
             try {
                 job.result.complete(job.action(client))
             } catch (t: Throwable) {
-                job.result.completeExceptionally(t)
+                if (!job.result.isCancelled) job.result.completeExceptionally(t)
             }
         }
     }

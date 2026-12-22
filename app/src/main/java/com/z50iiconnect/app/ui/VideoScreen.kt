@@ -1,5 +1,8 @@
 package com.z50iiconnect.app.ui
 
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -44,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +63,8 @@ import com.z50iiconnect.app.ui.theme.OkGreen
 import com.z50iiconnect.app.ui.theme.Surface2
 import com.z50iiconnect.app.ui.theme.TextMuted
 import com.z50iiconnect.app.ui.theme.WarnRed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -197,9 +204,53 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
     val isConnected = conn is ConnectionState.Connected
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val activeTask = tasks.firstOrNull { it.cameraKey == obj.cameraKey && it.storageId == obj.storageId && it.handle == obj.handle && it.totalBytes == obj.size }
+    val ctx = LocalContext.current
     var file by remember(obj.key) { mutableStateOf<File?>(vm.smallCached(obj)) }
     LaunchedEffect(obj.key, isConnected) {
         if (file == null && isConnected) file = vm.loadSmall(obj)
+    }
+    var mediaUri by remember(obj.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(obj.key, obj.imported, activeTask?.status) {
+        if (obj.imported || activeTask?.status == "COMPLETED") {
+            mediaUri = vm.mediaUriFor(obj) ?: activeTask?.mediaUri
+        }
+    }
+    var durationMs by remember(obj.key) { mutableStateOf(-1L) }
+    var metaWidth by remember(obj.key) { mutableStateOf(0) }
+    var metaHeight by remember(obj.key) { mutableStateOf(0) }
+    LaunchedEffect(mediaUri) {
+        val uri = mediaUri ?: return@LaunchedEffect
+        val meta = withContext(Dispatchers.IO) {
+            runCatching {
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(ctx, Uri.parse(uri))
+                    val d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: -1L
+                    val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    Triple(d, w, h)
+                } finally {
+                    runCatching { r.release() }
+                }
+            }.getOrNull()
+        }
+        if (meta != null) {
+            durationMs = meta.first
+            metaWidth = meta.second
+            metaHeight = meta.third
+        }
+    }
+    val shownW = if (obj.width > 0) obj.width else metaWidth
+    val shownH = if (obj.height > 0) obj.height else metaHeight
+    fun playVideo() {
+        val uri = mediaUri ?: return
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(uri), "video/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }
     }
     ZCard(padding = PaddingValues(10.dp), onClick = onToggle) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,7 +282,8 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
                 Text(
                     listOfNotNull(
                         formatBytes(obj.size),
-                        "${obj.width}×${obj.height}".takeIf { obj.width > 0 && obj.height > 0 },
+                        "${shownW}×${shownH}".takeIf { shownW > 0 && shownH > 0 },
+                        formatDuration(durationMs).takeIf { durationMs > 0 },
                         formatDate(obj.captureTimeMs).takeIf { it != "—" },
                     ).joinToString(" · "),
                     color = TextMuted,
@@ -279,7 +331,14 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) { Text("重试", fontSize = 11.sp) }
                     activeTask != null && activeTask.status != "COMPLETED" -> Unit
-                    obj.imported -> Icon(Icons.Rounded.CheckCircle, "已导入", tint = OkGreen, modifier = Modifier.size(18.dp))
+                    obj.imported || mediaUri != null -> OutlinedButton(
+                        onClick = { playVideo() },
+                        enabled = mediaUri != null,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(15.dp))
+                        Text("播放", fontSize = 11.sp)
+                    }
                     else -> Button(
                         onClick = { vm.enqueueVideos(listOf(obj)); vm.ensureServiceForTransfer() },
                         enabled = connected,
@@ -296,3 +355,13 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
 }
 
 private fun formatMb(bytes: Int): String = String.format(Locale.US, "%.1f MiB", bytes / 1024.0 / 1024.0)
+
+private fun formatDuration(ms: Long): String {
+    if (ms <= 0) return ""
+    val totalSec = ms / 1000
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%d:%02d", m, s)
+}
