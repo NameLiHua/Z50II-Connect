@@ -304,6 +304,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.transfer.requestServiceIfNeeded()
     }
 
+    fun refreshLockedStatus() = graph.transfer.refreshLockedStatus()
+
     fun resetLockedBaseline() = graph.transfer.resetLockedBaseline()
 
     fun setLockedWatchEnabled(value: Boolean) {

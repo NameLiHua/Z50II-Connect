@@ -31,8 +31,10 @@ class AppGraph private constructor(context: Context) {
     val connection = ConnectionManager(appContext, db, settings, log, wifiBinder)
     val scheduler = PtpScheduler { connection.currentClient() }
     val thumbs = ThumbRepository(connection, scheduler, thumbCache, log)
-    val index = IndexRepository(db, connection, scheduler, log)
     val transfer = TransferManager(appContext, db, connection, scheduler, settings, log, thumbCache)
+    val index = IndexRepository(db, connection, scheduler, log) { cameraKey, storageId, handle ->
+        transfer.watchNewHandle(cameraKey, storageId, handle)
+    }
     val live = LiveCaptureEngine(db, connection, scheduler, transfer, settings, log)
 
     init {

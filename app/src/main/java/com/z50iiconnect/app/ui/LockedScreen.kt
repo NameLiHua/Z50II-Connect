@@ -158,6 +158,16 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         title = "下载",
                         text = "下载相机里所有锁定的照片和视频。\n\n首次使用会先完整核对一次相机并建立基线；之后直接读取本地缓存快速入队。",
                     )
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(
+                        onClick = { vm.refreshLockedStatus() },
+                        enabled = connected && !locked.scanning,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) { Text(if (locked.scanning) "处理中" else "刷新锁定", fontSize = 12.sp) }
+                    InfoButton(
+                        title = "刷新锁定",
+                        text = "重新读取相机里所有照片和视频的锁定状态，只更新状态，不会自动下载。\n\n用于 App 未运行时，你在相机上补锁或取消了旧照片的锁定。",
+                    )
                 }
                 if (failedLocked.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -259,16 +269,6 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(
-                            onClick = { vm.startLockedScan(forceFullScan = true) },
-                            enabled = connected && !locked.scanning,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) { Text("重新核对", fontSize = 12.sp) }
-                        InfoButton(
-                            title = "重新核对",
-                            text = "完整扫描相机全部内容并重新核对锁定状态。\n用于首次使用或担心有漏项时；平时下载不需要点。",
-                        )
-                        Spacer(Modifier.width(4.dp))
                         OutlinedButton(
                             onClick = { confirmReset = true },
                             enabled = !locked.scanning,
@@ -276,7 +276,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         ) { Text("重置基线", fontSize = 12.sp) }
                         InfoButton(
                             title = "重置基线",
-                            text = "把当前锁定内容记为不导入，不下载也不删除；之后只有新锁定的内容会自动传输。\n\n已导入记录会保留。",
+                            text = "把当前锁定内容记为不导入，不下载也不删除；之后只有新锁定的内容会自动传输。\n\n已导入记录会保留。软件关闭期间在相机上新锁定的旧照片不受影响，可用“刷新锁定”查看。",
                         )
                     }
                 }
@@ -306,7 +306,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Text(
                     "重置不会立刻下载或删除任何内容，已导入记录会保留。\n\n" +
                         "重置后，下次扫描会把相机里当前锁定的内容重新记为“不导入”；之后只有新锁定的内容才会自动传输。\n\n" +
-                        "如果你想把以前锁定的旧照片或视频也传回来，不要重置，请打开“导入之前锁定的照片和视频”再点“重新核对相机”。",
+                        "如果你想把以前锁定的旧照片或视频也传回来，不要重置，请打开“导入旧锁定”，再点“刷新锁定”查看状态并下载。",
                 )
             },
             confirmButton = {

@@ -137,6 +137,19 @@ class TransferManager(
     @Volatile
     private var lockedPageVisible: Boolean = false
     private var lockedRotateCursor: Int = 0
+    private data class WatchTarget(val cameraKey: String, val storageId: Long, val handle: Int)
+    private val watchTargets = ConcurrentHashMap<WatchTarget, Long>()
+    private var watchRotateCursor: Int = 0
+
+    /** Newly introduced objects whose protection bit should be refreshed while connected. */
+    fun watchNewHandle(cameraKey: String, storageId: Long, handle: Int) {
+        if (cameraKey.isBlank()) return
+        watchTargets[WatchTarget(cameraKey, storageId, handle)] = System.currentTimeMillis()
+    }
+
+    fun watchNewObject(obj: CameraObjectEntity) {
+        watchNewHandle(obj.cameraKey, obj.storageId, obj.handle)
+    }
 
     fun setLockedPageVisible(visible: Boolean) {
         val becameVisible = visible && !lockedPageVisible
@@ -200,8 +213,8 @@ class TransferManager(
         // rotating slice of existing rows, so the page updates without a full scan.
         scope.launch {
             while (isActive) {
-                delay(if (lockedPageVisible) 1_500L else 3_500L)
-                if (!lockedPageVisible && !settings.current.lockedWatchEnabled) continue
+                delay(if (lockedPageVisible || watchTargets.isNotEmpty()) 1_500L else 3_500L)
+                if (!lockedPageVisible && !settings.current.lockedWatchEnabled && watchTargets.isEmpty()) continue
                 if (connection.state.value !is ConnectionState.Connected) continue
                 if (_runtime.value.running || _lockedState.value.scanning) continue
                 runCatching { scanMutex.withLock { pollLockedChanges() } }
@@ -818,6 +831,71 @@ class TransferManager(
         scope.launch { scanMutex.withLock { scanLocked(forceFullScan) } }
     }
 
+    /** Manually re-read every object's protection bit; updates cache only, does not enqueue downloads. */
+    fun refreshLockedStatus() {
+        if (_lockedState.value.scanning) return
+        scope.launch { scanMutex.withLock { refreshAllProtectionStatus() } }
+    }
+
+    private suspend fun refreshAllProtectionStatus() {
+        val st = connection.state.value as? ConnectionState.Connected
+        if (st == null) {
+            _lockedState.value = LockedScanState(error = "请先连接相机，再刷新锁定状态。")
+            return
+        }
+        val cameraKey = st.cameraKey
+        try {
+            _lockedState.value = LockedScanState(scanning = true, phase = "正在读取存储卡…")
+            val refs = ArrayList<Pair<Long, Int>>()
+            for (card in st.cardIds) {
+                val handles = try {
+                    scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectHandles(card, 0, 0) }.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    _lockedState.value = LockedScanState(error = "刷新锁定状态失败：${e.message}")
+                    return
+                }
+                handles.forEach { refs += card to it }
+            }
+            val total = refs.size
+            _lockedState.value = LockedScanState(scanning = true, total = total, phase = "正在刷新锁定 0/$total")
+            var scanned = 0
+            for ((card, handle) in refs) {
+                try {
+                    refreshObjectInfoLocked(cameraKey, card, handle)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    log.w(TAG, "刷新锁定状态中断：${e.message}")
+                    if (e !is PtpException && connection.currentClient() != null) {
+                        connection.recoverFromCommandFailure(e.message ?: "刷新锁定中断")
+                    }
+                    _lockedState.value = LockedScanState(
+                        scanning = false, scanned = scanned, total = total,
+                        error = "刷新锁定被连接中断打断（$scanned/$total）。重连后再试一次。",
+                    )
+                    return
+                }
+                scanned++
+                if (scanned % 8 == 0 || scanned == total) {
+                    _lockedState.value = LockedScanState(scanning = true, scanned = scanned, total = total, phase = "正在刷新锁定 $scanned/$total")
+                }
+            }
+            val protectedCount = db.objectDao().getProtected(cameraKey).size
+            _lockedState.value = LockedScanState(
+                scanning = false, scanned = scanned, total = total, phase = "完成",
+                lastResult = "锁定状态已刷新：核对 $scanned 项，锁定 $protectedCount 项。", error = null,
+            )
+            log.i(TAG, "手动刷新锁定状态完成 scanned=$scanned protected=$protectedCount")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log.e(TAG, "刷新锁定状态失败", e)
+            _lockedState.value = LockedScanState(scanning = false, error = "刷新锁定状态失败：${e.message}")
+        }
+    }
+
     private data class LockedEnqueueSummary(
         val protectedTotal: Int,
         val added: Int,
@@ -1007,7 +1085,6 @@ class TransferManager(
     }
 
     private fun scheduleLockedHandleCheck(handle: Int) {
-        if (!settings.current.lockedWatchEnabled) return
         lockCheckJobs.remove(handle)?.cancel()
         lockCheckJobs[handle] = scope.launch {
             try {
@@ -1017,6 +1094,45 @@ class TransferManager(
                 lockCheckJobs.remove(handle)
             }
         }
+    }
+
+    /** Re-check the protection bit of newly added objects while they are still fresh. */
+    private suspend fun refreshWatchedTargets(cameraKey: String) {
+        val now = System.currentTimeMillis()
+        val entries = watchTargets.entries.filter { it.key.cameraKey == cameraKey }
+        if (entries.isEmpty()) return
+        val live = ArrayList<WatchTarget>()
+        for ((target, addedAt) in entries) {
+            if (now - addedAt > WATCH_TTL_MS) {
+                watchTargets.remove(target)
+            } else {
+                live += target
+            }
+        }
+        if (live.isEmpty()) return
+        val batch = minOf(WATCH_BATCH, live.size)
+        if (watchRotateCursor >= live.size) watchRotateCursor = 0
+        for (i in 0 until batch) {
+            val target = live[(watchRotateCursor + i) % live.size]
+            val row = db.objectDao().find(target.cameraKey, target.storageId, target.handle)
+            if (row == null) {
+                watchTargets.remove(target)
+                continue
+            }
+            val wasProtected = row.isProtected
+            val updated = try {
+                refreshObjectInfoLocked(cameraKey, target.storageId, target.handle)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                log.w(TAG, "刷新新对象锁定状态中断：${e.message}")
+                break
+            } ?: continue
+            if (updated.isProtected && !wasProtected && settings.current.lockedWatchEnabled) {
+                processProtectedLocked(cameraKey, updated)
+            }
+        }
+        watchRotateCursor = (watchRotateCursor + batch) % live.size
     }
 
     private suspend fun refreshObjectInfoLocked(cameraKey: String, storageHint: Long?, handle: Int): CameraObjectEntity? {
@@ -1117,26 +1233,34 @@ class TransferManager(
         val dao = db.objectDao()
 
         // 1) New / removed handles on each card (cheap: one GetObjectHandles per card).
-        for (card in st.cardIds) {
-            val handles = try {
-                scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectHandles(card, 0, 0) }.await()
-            } catch (e: PtpException) {
-                continue
-            }
-            val known = dao.getHandles(cameraKey, card).toHashSet()
-            val present = handles.toHashSet()
-            val removed = known.filter { it !in present }
-            if (removed.isNotEmpty()) {
-                removed.chunked(500).forEach { dao.deleteHandles(cameraKey, card, it) }
-            }
-            val fresh = present.filter { it !in known }.sorted()
-            for (handle in fresh) {
-                val updated = refreshObjectInfoLocked(cameraKey, card, handle) ?: continue
-                if (updated.isProtected) processProtectedLocked(cameraKey, updated)
+        if (lockedPageVisible || settings.current.lockedWatchEnabled) {
+            for (card in st.cardIds) {
+                val handles = try {
+                    scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectHandles(card, 0, 0) }.await()
+                } catch (e: PtpException) {
+                    continue
+                }
+                val known = dao.getHandles(cameraKey, card).toHashSet()
+                val present = handles.toHashSet()
+                val removed = known.filter { it !in present }
+                if (removed.isNotEmpty()) {
+                    removed.chunked(500).forEach { dao.deleteHandles(cameraKey, card, it) }
+                }
+                val fresh = present.filter { it !in known }.sorted()
+                for (handle in fresh) {
+                    val updated = refreshObjectInfoLocked(cameraKey, card, handle) ?: continue
+                    watchNewObject(updated)
+                    if (updated.isProtected && settings.current.lockedWatchEnabled) {
+                        processProtectedLocked(cameraKey, updated)
+                    }
+                }
             }
         }
 
-        // 2) While the page is visible, also re-check a small rotating slice of existing rows so
+        // 2) Newly introduced objects: only these are refreshed automatically, regardless of page.
+        refreshWatchedTargets(cameraKey)
+
+        // 3) While the page is visible, also re-check a small rotating slice of existing rows so
         // locking an older photo in camera playback is picked up without a full scan.
         if (!lockedPageVisible) return
         val all = dao.getAll(cameraKey)
@@ -1154,7 +1278,7 @@ class TransferManager(
                 // Link-level failure: next loop will retry after recovery.
                 return
             } ?: continue
-            if (updated.isProtected && !wasProtected) {
+            if (updated.isProtected && !wasProtected && settings.current.lockedWatchEnabled) {
                 processProtectedLocked(cameraKey, updated)
             }
         }
@@ -1163,7 +1287,6 @@ class TransferManager(
 
     private suspend fun checkLockedHandle(handle: Int) {
         scanMutex.withLock {
-            if (!settings.current.lockedWatchEnabled) return
             val st = connection.state.value as? ConnectionState.Connected ?: return
             val cameraKey = st.cameraKey
             val dao = db.objectDao()
@@ -1179,6 +1302,7 @@ class TransferManager(
                 return
             } ?: return
             if (!updated.isProtected) return
+            if (!settings.current.lockedWatchEnabled) return
             val cardKey = updated.storageId.toString()
             val stateRow = db.lockedDao().getState(cameraKey, cardKey)
             val importOld = settings.current.importPreviouslyLocked
@@ -1199,5 +1323,7 @@ class TransferManager(
         private const val TAG = "Transfer"
         private const val MAX_BUSY_DELETE_ROUNDS = 5
         private const val RECENT_RECHECK_LIMIT = 32
+        private const val WATCH_BATCH = 16
+        private const val WATCH_TTL_MS = 10 * 60 * 1000L
     }
 }

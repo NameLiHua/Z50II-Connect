@@ -241,6 +241,7 @@ class LiveCaptureEngine(
                 )
             }
             log.i(TAG, "即拍即传发现新对象 handle=$handle ${obj.filename} kind=${obj.kind} size=${obj.size}")
+            transferManager.watchNewObject(obj)
             when {
                 obj.kindEnum == ObjectKind.VIDEO -> {
                     val r = transferManager.enqueue(listOf(obj), ObjectKeys.MODE_LIVE)

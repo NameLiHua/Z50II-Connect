@@ -45,6 +45,7 @@ class IndexRepository(
     private val connection: ConnectionManager,
     private val scheduler: PtpScheduler,
     private val log: DiagnosticLog,
+    private val onNewHandle: ((cameraKey: String, storageId: Long, handle: Int) -> Unit)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshTick = MutableStateFlow(0)
@@ -88,6 +89,10 @@ class IndexRepository(
             val newOnes = handles.filter { it !in existing }
             newOnes.chunked(500).forEach { chunk ->
                 dao.insertSkeletons(chunk.map { makeSkeleton(cameraKey, cardId, it, now) })
+            }
+            // Skip initial bulk imports; only incremental additions are "newly introduced" and watched.
+            if (existing.isNotEmpty()) {
+                newOnes.forEach { onNewHandle?.invoke(cameraKey, cardId, it) }
             }
             val removed = existing.filter { it !in present }
             removed.chunked(500).forEach { chunk ->
