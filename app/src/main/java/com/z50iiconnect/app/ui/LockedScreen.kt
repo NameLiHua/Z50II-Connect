@@ -66,7 +66,6 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val conn by vm.connectionState.collectAsStateWithLifecycle()
     val locked by vm.lockedState.collectAsStateWithLifecycle()
     val protectedObjects by vm.protectedObjects.collectAsStateWithLifecycle()
-    val baselineCount by vm.baselineCount.collectAsStateWithLifecycle()
     val runtime by vm.runtime.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
@@ -153,8 +152,12 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             Icon(AppIcons.Lock, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(if (locked.scanning) "处理中…" else "下载锁定内容", fontSize = 13.sp)
+                        Text(if (locked.scanning) "处理中" else "下载", fontSize = 13.sp)
                     }
+                    InfoButton(
+                        title = "下载",
+                        text = "下载相机里所有锁定的照片和视频。\n\n首次使用会先完整核对一次相机并建立基线；之后直接读取本地缓存快速入队。",
+                    )
                 }
                 if (failedLocked.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -162,7 +165,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         onClick = { failedLocked.forEach { vm.retryTask(it.id) } },
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text("重试全部失败 (${failedLocked.size})", fontSize = 12.sp, color = WarnRed) }
+                    ) { Text("重试 (${failedLocked.size})", fontSize = 12.sp, color = WarnRed) }
                 }
                 if (locked.scanning) {
                     Spacer(Modifier.height(10.dp))
@@ -214,30 +217,24 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 if (showSettings) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("导入之前锁定的照片和视频", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                            Text(
-                                if (settings.importPreviouslyLocked) "开启：所有未导入的锁定照片和视频都会传"
-                                else "关闭：只传之后新锁定的照片和视频",
-                                color = if (settings.importPreviouslyLocked) Amber else TextMuted,
-                                fontSize = 11.sp,
-                            )
-                        }
+                        Text("导入旧锁定", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        InfoButton(
+                            title = "导入旧锁定",
+                            text = "开启：之前已经锁定的照片和视频也会下载。\n关闭：只传之后新锁定的内容，开启时相机里已有的锁定内容记为不导入。",
+                        )
                         Switch(
                             checked = settings.importPreviouslyLocked,
                             onCheckedChange = { vm.setImportPreviouslyLocked(it) },
                             colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Amber),
                         )
                     }
-                    if (baselineCount > 0) {
-                        Text("已记录 $baselineCount 项当前锁定内容为不导入", color = TextMuted, fontSize = 11.sp)
-                    }
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("锁定增量监听", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                            Text("新锁定照片和视频自动入队，重连后自动补扫", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
-                        }
+                        Text("增量监听", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        InfoButton(
+                            title = "增量监听",
+                            text = "保持连接时自动发现新锁定的照片和视频并入队；重连后自动补扫。",
+                        )
                         Switch(
                             checked = settings.lockedWatchEnabled,
                             onCheckedChange = { vm.setLockedWatchEnabled(it) },
@@ -248,8 +245,12 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DeleteAfterTransferChip(
                             checked = settings.deleteAfterLocked,
-                            label = "锁定内容传完后删相机原片",
+                            label = "传完删原片",
                             onCheckedChange = { vm.setDeleteAfterLocked(it) },
+                        )
+                        InfoButton(
+                            title = "传完删原片",
+                            text = "开启后，锁定内容里的照片和视频传输并校验成功后会从相机存储卡中删除。\n\n删除后无法恢复，只影响之后新加入队列的任务。",
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -262,16 +263,22 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             onClick = { vm.startLockedScan(forceFullScan = true) },
                             enabled = connected && !locked.scanning,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) { Text("重新核对相机", fontSize = 12.sp) }
-                        Spacer(Modifier.width(6.dp))
+                        ) { Text("重新核对", fontSize = 12.sp) }
+                        InfoButton(
+                            title = "重新核对",
+                            text = "完整扫描相机全部内容并重新核对锁定状态。\n用于首次使用或担心有漏项时；平时下载不需要点。",
+                        )
+                        Spacer(Modifier.width(4.dp))
                         OutlinedButton(
                             onClick = { confirmReset = true },
                             enabled = !locked.scanning,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) { Text("重置基线", fontSize = 12.sp) }
+                        InfoButton(
+                            title = "重置基线",
+                            text = "把当前锁定内容记为不导入，不下载也不删除；之后只有新锁定的内容会自动传输。\n\n已导入记录会保留。",
+                        )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text("重置基线：之后扫描把当前锁定内容记为不导入，已导入记录保留。", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -281,7 +288,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 EmptyState(
                     icon = AppIcons.Lock,
                     title = "还没有发现锁定内容",
-                    body = "连接相机后点“下载锁定内容”。",
+                    body = "连接相机后点“下载”。",
                 )
             }
         } else {

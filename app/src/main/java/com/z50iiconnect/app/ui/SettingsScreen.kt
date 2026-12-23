@@ -230,14 +230,14 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             onClick = { failedTasks.forEach { vm.retryTask(it.id) } },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        ) { Text("重试全部失败 (${failedTasks.size})", fontSize = 12.sp) }
+                        ) { Text("重试 (${failedTasks.size})", fontSize = 12.sp) }
                     }
                     if (summary.pending > 0) {
                         OutlinedButton(
                             onClick = { vm.cancelAllPending() },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        ) { Text("取消全部待传", fontSize = 12.sp) }
+                        ) { Text("全部取消", fontSize = 12.sp) }
                     }
                 }
             }
@@ -250,11 +250,11 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 }
                 if (tasks.size > 2) {
                     TextButton(onClick = { showQueueFull = true }, contentPadding = PaddingValues(0.dp)) {
-                        Text("查看全部任务（${tasks.size} 条）→", fontSize = 12.sp)
+                        Text("全部 (${tasks.size}) →", fontSize = 12.sp)
                     }
                 } else {
                     TextButton(onClick = { showQueueFull = true }, contentPadding = PaddingValues(0.dp)) {
-                        Text("查看完整队列 →", fontSize = 12.sp)
+                        Text("队列 →", fontSize = 12.sp)
                     }
                 }
             }
@@ -532,14 +532,14 @@ private fun QueueFullPage(vm: MainViewModel, onBack: () -> Unit) {
                     onClick = { failedTasks.forEach { vm.retryTask(it.id) } },
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) { Text("重试全部失败 (${failedTasks.size})", fontSize = 12.sp) }
+                ) { Text("重试 (${failedTasks.size})", fontSize = 12.sp) }
             }
             if (summary.pending > 0) {
                 OutlinedButton(
                     onClick = { vm.cancelAllPending() },
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) { Text("取消全部待传", fontSize = 12.sp) }
+                ) { Text("全部取消", fontSize = 12.sp) }
             }
         }
         if (tasks.isEmpty()) {
@@ -655,7 +655,7 @@ private fun TaskRow(task: TransferTaskEntity, vm: MainViewModel) {
                         Text("重试", fontSize = 11.sp)
                     }
                     TaskStatus.QUEUED, TaskStatus.PARTIAL, TaskStatus.WAITING_RETRY, TaskStatus.VERIFYING -> TextButton(onClick = { vm.cancelTask(task.id) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                        Text("取消此任务", fontSize = 11.sp, color = TextMuted)
+                        Text("取消", fontSize = 11.sp, color = TextMuted)
                     }
                     else -> Unit
                 }

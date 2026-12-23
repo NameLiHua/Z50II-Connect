@@ -272,6 +272,30 @@ fun DeleteAfterTransferChip(
 }
 
 @Composable
+fun InfoButton(title: String, text: String, modifier: Modifier = Modifier) {
+    var show by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .clickable { show = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(AppIcons.Info, "说明", tint = TextMuted, modifier = Modifier.size(16.dp))
+    }
+    if (show) {
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text(title) },
+            text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = { show = false }) { Text("知道了", color = Amber) }
+            },
+        )
+    }
+}
+
+@Composable
 fun SmallTag(text: String, color: Color = Color(0xFFE7E9ED)) {
     Text(
         text,

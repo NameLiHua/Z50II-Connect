@@ -90,16 +90,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class TypeFilter(val label: String) {
+private enum class BrowseFilter(val label: String) {
     ALL("全部"),
-    PHOTO("照片"),
-    JPEG("JPG·HEIF"),
     RAW("RAW"),
+    JPEG("JPEG"),
     VIDEO("视频"),
-}
-
-private enum class StateFilter(val label: String) {
-    ALL("全部"),
+    IMPORTED("已导入"),
     UNIMPORTED("未导入"),
     LOCKED("已锁定"),
     UNLOCKED("未锁定"),
@@ -113,35 +109,42 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val objects by vm.allObjects.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
 
-    var typeFilter by remember { mutableStateOf(TypeFilter.ALL) }
-    var stateFilter by remember { mutableStateOf(StateFilter.ALL) }
+    var filters by remember { mutableStateOf(setOf(BrowseFilter.ALL)) }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var previewKey by remember { mutableStateOf<String?>(null) }
-    var previewSelectionMode by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
     val connected = state as? ConnectionState.Connected
-    val visible = remember(objects, typeFilter, stateFilter) {
-        val filtered = objects.filter { obj ->
-            val typeOk = when (typeFilter) {
-                TypeFilter.ALL -> obj.kindEnum.name != "OTHER"
-                TypeFilter.PHOTO -> !obj.isVideo && obj.kindEnum.name != "OTHER"
-                TypeFilter.JPEG -> MediaKinds.isJpeg(obj.ext) || MediaKinds.isHeif(obj.ext) ||
-                    obj.ext.equals("TIF", true) || obj.ext.equals("TIFF", true)
-                TypeFilter.RAW -> MediaKinds.isRaw(obj.ext)
-                TypeFilter.VIDEO -> obj.isVideo
+    val visible = remember(objects, filters) {
+        fun match(obj: CameraObjectEntity): Boolean {
+            if (filters == setOf(BrowseFilter.ALL)) return obj.kindEnum.name != "OTHER"
+            val raw = BrowseFilter.RAW in filters
+            val jpeg = BrowseFilter.JPEG in filters
+            val video = BrowseFilter.VIDEO in filters
+            val typeRestricted = raw || jpeg || video
+            val typeOk = !typeRestricted ||
+                (raw && MediaKinds.isRaw(obj.ext)) ||
+                (jpeg && (MediaKinds.isJpeg(obj.ext) || MediaKinds.isHeif(obj.ext) ||
+                    obj.ext.equals("TIF", true) || obj.ext.equals("TIFF", true))) ||
+                (video && obj.isVideo)
+            val importOk = when {
+                BrowseFilter.IMPORTED in filters && BrowseFilter.UNIMPORTED in filters -> true
+                BrowseFilter.IMPORTED in filters -> obj.imported
+                BrowseFilter.UNIMPORTED in filters -> !obj.imported
+                else -> true
             }
-            val stateOk = when (stateFilter) {
-                StateFilter.ALL -> true
-                StateFilter.UNIMPORTED -> !obj.imported
-                StateFilter.LOCKED -> obj.isProtected
-                StateFilter.UNLOCKED -> !obj.isProtected
+            val lockOk = when {
+                BrowseFilter.LOCKED in filters && BrowseFilter.UNLOCKED in filters -> true
+                BrowseFilter.LOCKED in filters -> obj.isProtected
+                BrowseFilter.UNLOCKED in filters -> !obj.isProtected
+                else -> true
             }
-            typeOk && stateOk
+            return typeOk && importOk && lockOk
         }
-        filtered.sortedWith(
-            compareByDescending<CameraObjectEntity> { it.captureTimeMs ?: 0L }.thenByDescending { it.handle },
-        )
+        objects.filter(::match)
+            .sortedWith(
+                compareByDescending<CameraObjectEntity> { it.captureTimeMs ?: 0L }.thenByDescending { it.handle },
+            )
     }
     val photoCount = remember(objects) { objects.count { !it.isVideo && it.kindEnum.name != "OTHER" } }
     val videoCount = remember(objects) { objects.count { it.isVideo } }
@@ -150,9 +153,20 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(typeFilter, stateFilter) { gridState.scrollToItem(0) }
+    LaunchedEffect(filters) { gridState.scrollToItem(0) }
     val selectionMode = selection.isNotEmpty()
     val selectedObjects = remember(selection, objects) { objects.filter { it.key in selection } }
+
+    fun toggleFilter(f: BrowseFilter) {
+        filters = if (f == BrowseFilter.ALL) {
+            setOf(BrowseFilter.ALL)
+        } else {
+            val next = (filters - BrowseFilter.ALL).let { cur -> if (f in cur) cur - f else cur + f }
+            next.ifEmpty { setOf(BrowseFilter.ALL) }
+        }
+        selection = emptySet()
+        previewKey = null
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Header
@@ -243,38 +257,17 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(2.dp))
             }
 
-            // Filter chips: type × state, freely combinable.
+            // Filter chips: one scrollable row, multi-select (OR within a group, AND across groups).
             androidx.compose.foundation.lazy.LazyRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(TypeFilter.entries.size, key = { "type_${TypeFilter.entries[it].name}" }) { idx ->
-                    val f = TypeFilter.entries[idx]
+                items(BrowseFilter.entries.size, key = { "filter_${BrowseFilter.entries[it].name}" }) { idx ->
+                    val f = BrowseFilter.entries[idx]
                     FilterChip(
                         label = f.label,
-                        selected = f == typeFilter,
-                        onClick = {
-                            typeFilter = f
-                            selection = emptySet()
-                            previewKey = null
-                        },
-                    )
-                }
-            }
-            androidx.compose.foundation.lazy.LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(StateFilter.entries.size, key = { "state_${StateFilter.entries[it].name}" }) { idx ->
-                    val f = StateFilter.entries[idx]
-                    FilterChip(
-                        label = f.label,
-                        selected = f == stateFilter,
-                        onClick = {
-                            stateFilter = f
-                            selection = emptySet()
-                            previewKey = null
-                        },
+                        selected = f in filters,
+                        onClick = { toggleFilter(f) },
                     )
                 }
             }
@@ -285,8 +278,12 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 DeleteAfterTransferChip(
                     checked = settings.deleteAfterBrowse,
                     enabled = connected != null,
-                    label = "传完删除相机原片（照片 / 视频）",
+                    label = "传完删原片",
                     onCheckedChange = { vm.setDeleteAfterBrowse(it) },
+                )
+                InfoButton(
+                    title = "传完删原片",
+                    text = "开启后，每个传输成功的照片或视频会从相机存储卡中删除。\n\n只影响之后新加入队列的任务，删除前会逐个校验文件完整性，删除后无法恢复。",
                 )
             }
         }
@@ -332,9 +329,8 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                                 obj = obj,
                                 vm = vm,
                                 selected = selected,
-                                selectionMode = selectionMode,
+                                selectionMode = true,
                                 onClick = {
-                                    previewSelectionMode = selectionMode
                                     previewKey = obj.key
                                 },
                                 onToggleSelect = {
@@ -373,7 +369,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     TextButton(onClick = {
                         selection = if (allSelected) emptySet() else selection + visible.map { it.key }
                     }) {
-                        Text(if (allSelected) "取消全选" else "全选当前筛选", fontSize = 12.sp)
+                        Text(if (allSelected) "取消" else "全选", fontSize = 12.sp)
                     }
                     Spacer(Modifier.weight(1f))
                     Button(
@@ -401,11 +397,11 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             startKey = pk,
             vm = vm,
             deleteAfter = settings.deleteAfterBrowse,
-            selectionKeys = if (previewSelectionMode || selection.isNotEmpty()) selection else null,
+            selectionKeys = selection,
             onToggleSelection = { obj ->
                 selection = if (obj.key in selection) selection - obj.key else selection + obj.key
             },
-            onClose = { previewKey = null; previewSelectionMode = false },
+            onClose = { previewKey = null },
         )
     }
 }
@@ -518,6 +514,14 @@ private fun ThumbCell(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (selected) Icon(AppIcons.CheckCircle, "已选中", tint = Ink, modifier = Modifier.size(17.dp))
+                }
+            }
+            if (obj.isProtected) {
+                Box(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 35.dp, end = 6.dp).size(19.dp).clip(CircleShape).background(Amber.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Lock, "已锁定", tint = Ink, modifier = Modifier.size(11.dp))
                 }
             }
         } else if (obj.isProtected) {
@@ -764,7 +768,7 @@ fun PhotoPreviewOverlay(
                                     )
                                     if (useDelete && !latest.imported && activeTask == null) {
                                         Spacer(Modifier.height(2.dp))
-                                        Text("提示：下载校验成功后会删除这张相机原片", color = WarnRed, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("提示：下载成功后删除相机原片", color = WarnRed, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 if (latest.imported || activeTask?.status == "COMPLETED") {
@@ -782,7 +786,7 @@ fun PhotoPreviewOverlay(
                                     ) {
                                         Icon(AppIcons.Refresh, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("重试这个文件", fontSize = 14.sp, lineHeight = 20.sp)
+                                        Text("重试", fontSize = 14.sp, lineHeight = 20.sp)
                                     }
                                 }
                                 !latest.imported && activeTask == null -> {
@@ -798,7 +802,7 @@ fun PhotoPreviewOverlay(
                                         Icon(AppIcons.CloudDownload, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            if (useDelete) "下载后删原片" else if (latest.isVideo) "下载视频" else "下载原图",
+                                            if (useDelete) "下载并删除" else "下载",
                                             fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
                                         )
                                     }
@@ -822,12 +826,12 @@ fun PhotoPreviewOverlay(
                                     ) {
                                         Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("播放视频", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                                        Text("播放", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                                     }
                                 }
                             }
                             if (activeTask?.status == "FAILED") {
-                                Text("其他文件继续排队，不受影响。", color = TextMuted, fontSize = 11.sp)
+                                Text("其他文件继续排队。", color = TextMuted, fontSize = 11.sp)
                             }
                             if (!connected && activeTask == null) {
                                 Text("当前未连接相机，无法加载大预览；已缓存的缩略图仍可离线查看。", color = TextMuted, fontSize = 11.sp)

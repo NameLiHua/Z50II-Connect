@@ -63,7 +63,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("即拍即传", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("保持连接，相机每拍一张就自动把原图传回手机。", color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("新拍照片和视频自动传", color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
 
@@ -80,8 +80,8 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
-                                live.active && live.paused -> "已开启 · 等待相机连接"
-                                live.active -> "正在监听 · 每拍一张自动传"
+                                live.active && live.paused -> "已开启 · 等待连接"
+                                live.active -> "监听中"
                                 else -> "未开启"
                             },
                             color = statusColor,
@@ -90,9 +90,9 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         )
                         Text(
                             when {
-                                live.active && live.paused -> "等待相机连接"
-                                live.active -> "新拍的照片会自动传到手机"
-                                else -> "开启后只传新拍的照片"
+                                live.active && live.paused -> "连上相机后自动继续"
+                                live.active -> "新拍照片和视频自动传"
+                                else -> "开启后传新拍内容"
                             },
                             color = TextMuted,
                             fontSize = 12.sp,
@@ -103,9 +103,9 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 if (live.active) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatBox("基线旧照片", "${live.baselineCount}", Modifier.weight(1f))
-                        StatBox("本次发现", "${live.detected}", Modifier.weight(1f))
-                        StatBox("待传/队列", "${summary.pending}", Modifier.weight(1f))
+                        StatBox("基线", "${live.baselineCount}", Modifier.weight(1f))
+                        StatBox("发现", "${live.detected}", Modifier.weight(1f))
+                        StatBox("待传", "${summary.pending}", Modifier.weight(1f))
                     }
                     if (live.lastDetectedName.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -120,13 +120,13 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (live.active) {
                         OutlinedButton(onClick = { vm.disableLive() }, modifier = Modifier.weight(1f)) {
-                            Text("关闭即拍即传")
+                            Text("关闭")
                         }
                     } else {
                         Button(onClick = { vm.enableLive() }, modifier = Modifier.weight(1f)) {
                             Icon(AppIcons.Bolt, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (connected) "开启即拍即传" else "开启（连接相机后开始监听）")
+                            Text("开启")
                         }
                     }
                 }
@@ -134,13 +134,12 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DeleteAfterTransferChip(
                         checked = settings.deleteAfterLive,
+                        label = "传完删原片",
                         onCheckedChange = { vm.setDeleteAfterLive(it) },
                     )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (settings.deleteAfterLive) "新拍照片传完后删相机原片" else "默认保留相机原片",
-                        color = if (settings.deleteAfterLive) WarnRed else TextMuted,
-                        fontSize = 11.sp,
+                    InfoButton(
+                        title = "传完删原片",
+                        text = "开启后，新拍的照片和视频传输并校验成功后会从相机存储卡中删除。\n\n删除前会逐个校验文件完整性，删除后无法恢复。",
                     )
                 }
                 if (!connected && live.active) {
@@ -167,7 +166,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         item {
             ZCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(
-                    "仅自动传静态照片 · 格式：${when (settings.transferFormat) { com.z50iiconnect.ptp.logic.TransferFormat.JPEG -> "JPEG/HEIF"; com.z50iiconnect.ptp.logic.TransferFormat.RAW -> "RAW"; else -> "全部" }} · 视频请到“视频”页下载",
+                    "自动传：照片（${when (settings.transferFormat) { com.z50iiconnect.ptp.logic.TransferFormat.JPEG -> "JPEG/HEIF"; com.z50iiconnect.ptp.logic.TransferFormat.RAW -> "RAW"; else -> "全部" }}）+ 视频",
                     color = TextMuted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -228,7 +227,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         onClick = { showAllLiveTasks = !showAllLiveTasks },
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
                     ) {
-                        Text(if (showAllLiveTasks) "收起" else "显示全部 ${liveTasks.size} 条", fontSize = 12.sp)
+                        Text(if (showAllLiveTasks) "收起" else "全部 ${liveTasks.size}", fontSize = 12.sp)
                     }
                 }
             }

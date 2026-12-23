@@ -254,3 +254,9 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - `TransferManager` 新增锁定页增量轮询：新句柄入库、可见时轮转复核已有对象、新锁定自动按基线规则入队；`LockedScreen` 在页面可见/前台时开启，离开或切后台关闭。
 - 单元测试与 `:app:assembleRelease -Pstage=3` 通过。
 - 待真机验证：保持连接后在相机上新拍并锁定，锁定页 1–3 秒内出现；在相机上锁定/解锁一张旧照片，锁定页随之出现/消失；点“下载锁定内容”不会触发全盘扫描。
+
+## 2026-12-23 即拍即传视频 / 单排多选筛选 / 按钮精简记录
+
+- 单元测试与 `:app:assembleRelease -Pstage=3` 通过；release 3,365,235 bytes，SHA-256 前 12 位 `2283A16FD631`，已覆盖 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
+- 已编译验证：`LiveCaptureEngine` 视频入队与删除开关沿用 `MODE_LIVE`；浏览页单排筛选与默认选择圈；`InfoButton` 与各页精简文案。
+- 待真机验证：即拍即传拍视频自动传并删原片；浏览页缩略图始终显示选择圈、预览内勾选、多选混选下载；单排筛选横向滑动与多选组合（如 视频+已锁定、RAW+视频+未锁定）；各页 `i` 说明弹窗与按钮文案。

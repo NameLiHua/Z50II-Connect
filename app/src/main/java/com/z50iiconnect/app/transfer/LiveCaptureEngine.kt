@@ -48,9 +48,8 @@ data class LiveState(
 /**
  * "即拍即传": once enabled, all handles currently on the card become the baseline (LiveSeen rows).
  * New handles are discovered from three independent sources: the event socket (0x4002/0xC101/0x400D),
- * Nikon's 0x90C7 event queue polling, and a periodic handles-diff fallback. Photos that pass the
- * format filter are queued immediately with highest priority; videos are skipped by default and
- * remain available in the video tab.
+ * Nikon's 0x90C7 event queue polling, and a periodic handles-diff fallback. Both photos (subject to
+ * the photo format filter) and videos are queued immediately with highest priority.
  */
 class LiveCaptureEngine(
     private val db: AppDatabase,
@@ -231,26 +230,30 @@ class LiveCaptureEngine(
             val obj = db.objectDao().find(cameraKey, storageId, handle) ?: return
             // Mark seen before enqueue so event/queue/diff sources never process the same handle twice.
             db.liveSeenDao().insertAll(listOf(LiveSeenEntity(cameraKey, storageId, handle, now)))
+            val isVideo = obj.kindEnum == ObjectKind.VIDEO
+            val label = if (isVideo) "新视频" else "新照片"
             _state.update {
                 it.copy(
                     active = true,
                     detected = it.detected + 1,
                     lastDetectedName = obj.filename,
-                    lastMessage = "发现新照片：${obj.filename}（${obj.size / 1024}KB）",
+                    lastMessage = "发现${if (isVideo) "新视频" else "新照片"}：${obj.filename}（${obj.size / 1024}KB）",
                 )
             }
             log.i(TAG, "即拍即传发现新对象 handle=$handle ${obj.filename} kind=${obj.kind} size=${obj.size}")
             when {
+                obj.kindEnum == ObjectKind.VIDEO -> {
+                    val r = transferManager.enqueue(listOf(obj), ObjectKeys.MODE_LIVE)
+                    _state.update { it.copy(lastMessage = if (r.added > 0) "$label ${obj.filename} 已自动入队" else "$label ${obj.filename} 已存在，跳过") }
+                }
                 obj.kindEnum == ObjectKind.IMAGE && settings.current.transferFormat.accepts(ObjectKind.IMAGE, obj.ext) -> {
                     val r = transferManager.enqueue(listOf(obj), ObjectKeys.MODE_LIVE)
-                    _state.update { it.copy(lastMessage = if (r.added > 0) "新照片 ${obj.filename} 已自动入队" else "新照片 ${obj.filename} 已存在，跳过") }
+                    _state.update { it.copy(lastMessage = if (r.added > 0) "$label ${obj.filename} 已自动入队" else "$label ${obj.filename} 已存在，跳过") }
                 }
-                obj.kindEnum == ObjectKind.VIDEO -> {
-                    _state.update { it.copy(lastMessage = "发现新视频 ${obj.filename}：即拍即传默认只自动传静态照片，视频可在“视频”页手动下载") }
+                obj.kindEnum == ObjectKind.IMAGE -> {
+                    _state.update { it.copy(lastMessage = "$label ${obj.filename} 不符合当前照片格式，未自动传输") }
                 }
-                else -> {
-                    _state.update { it.copy(lastMessage = "新照片 ${obj.filename} 不符合当前传输格式，未自动传输") }
-                }
+                else -> Unit
             }
         } catch (e: CancellationException) {
             throw e

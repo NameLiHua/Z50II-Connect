@@ -450,7 +450,7 @@ private fun QueueTaskRow(task: TransferTaskEntity, vm: MainViewModel) {
                         Text("重试", fontSize = 11.sp)
                     }
                     TaskStatus.QUEUED, TaskStatus.PARTIAL, TaskStatus.WAITING_RETRY, TaskStatus.VERIFYING -> TextButton(onClick = { vm.cancelTask(task.id) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                        Text("取消此任务", fontSize = 11.sp, color = TextMuted)
+                        Text("取消", fontSize = 11.sp, color = TextMuted)
                     }
                     else -> Unit
                 }
