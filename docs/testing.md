@@ -281,3 +281,9 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - 即拍页使用现有 ZCard、状态色、字体与主色按钮，移除独立说明卡；开启按钮全宽 56dp。
 - 单元测试与 `:app:assembleRelease -Pstage=3` 通过；release 3,381,619 bytes，SHA-256 前 12 位 `6D659B464CCA`。
 - 待真机验证：启动默认进入即拍、四 Tab 顺序、浅色/深色主题下按钮与状态卡显示、开启/关闭与传完删原片正常。
+
+## 2026-12-23 白色主题科技感改版记录
+
+- `:ptp-core:test :app:assembleRelease -Pstage=3` 通过；release 3,381,619 bytes（与上一版一致），SHA-256 前 12 位 `09334FA3E07B`，已覆盖 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
+- 已编译验证：主题配色、`PrimaryGradientButton`/`StatusDotLabel`/`ZCard` 新样式、即拍首页 hero 布局、锁定页主卡片、浏览页筛选与底部导航样式。
+- 待真机验证：浅色/深色主题下即拍首页环形图标与渐变按钮显示、锁定页渐变按钮与刷新胶囊、浏览页筛选选中态、底部导航选中胶囊；以及开启/关闭即拍、锁定下载/刷新、多选筛选回归。

@@ -1,6 +1,7 @@
 ﻿package com.z50iiconnect.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +55,8 @@ import com.z50iiconnect.app.data.CameraObjectEntity
 import com.z50iiconnect.app.data.ObjectKeys
 import com.z50iiconnect.app.data.TaskStatus
 import com.z50iiconnect.app.ptp.ConnectionState
+import com.z50iiconnect.app.ui.theme.AccentGradientEnd
+import com.z50iiconnect.app.ui.theme.AccentGradientStart
 import com.z50iiconnect.app.ui.theme.Amber
 import com.z50iiconnect.app.ui.theme.Ink
 import com.z50iiconnect.app.ui.theme.OkGreen
@@ -115,16 +120,58 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 
         // Compact summary + primary action; detailed knobs live in the collapsible settings card.
         item {
-            ZCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "锁定 ${protectedObjects.size} 项（照片 $photoCount · 视频 $videoCount）· 待处理 $pendingCount · 已导入 $importedCount",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                        )
+            ZCard(padding = PaddingValues(0.dp)) {
+                Box(Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(170.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(AccentGradientEnd.copy(alpha = 0.12f), Color.Transparent),
+                                ),
+                                CircleShape,
+                            ),
+                    )
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(48.dp).border(1.dp, Amber.copy(alpha = 0.18f), CircleShape))
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    AccentGradientStart.copy(alpha = 0.5f),
+                                                    AccentGradientEnd.copy(alpha = 0.22f),
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(AppIcons.Lock, null, tint = Amber, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("锁定 ${protectedObjects.size} 项", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "照片 $photoCount · 视频 $videoCount · 待处理 $pendingCount · 已导入 $importedCount",
+                                    color = TextMuted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                            InfoButton(
+                                title = "下载",
+                                text = "下载相机里所有锁定的照片和视频。\n\n首次使用会先完整核对一次相机并建立基线；之后直接读取本地缓存快速入队。",
+                            )
+                        }
                         if (summary.pending > 0 || runtime.running || runtime.waitingForCamera || runtime.paused) {
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 when {
                                     runtime.paused -> "队列已暂停（队列剩 ${summary.pending} 项）"
@@ -136,72 +183,66 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                                 fontSize = 11.sp,
                             )
                         }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { vm.startLockedScan() },
-                        enabled = connected && !locked.scanning,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (locked.scanning) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(Modifier.width(6.dp))
-                        } else {
-                            Icon(AppIcons.Lock, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.height(14.dp))
+                        PrimaryGradientButton(
+                            text = if (locked.scanning) "处理中" else "下载锁定内容",
+                            icon = if (locked.scanning) null else AppIcons.Download,
+                            onClick = { vm.startLockedScan() },
+                            enabled = connected && !locked.scanning,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 54.dp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = { vm.refreshLockedStatus() },
+                                enabled = connected && !locked.scanning,
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) { Text(if (locked.scanning) "处理中" else "刷新锁定", fontSize = 12.sp) }
+                            InfoButton(
+                                title = "刷新锁定",
+                                text = "重新读取相机里所有照片和视频的锁定状态，只更新状态，不会自动下载。\n\n用于 App 未运行时，你在相机上补锁或取消了旧照片的锁定。",
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (failedLocked.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { failedLocked.forEach { vm.retryTask(it.id) } },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("重试 (${failedLocked.size})", fontSize = 12.sp, color = WarnRed) }
+                            }
                         }
-                        Text(if (locked.scanning) "处理中" else "下载", fontSize = 13.sp)
+                        if (locked.scanning) {
+                            Spacer(Modifier.height(10.dp))
+                            val p = if (locked.total > 0) (locked.scanned.toFloat() / locked.total).coerceIn(0f, 1f) else 0f
+                            if (p > 0f) {
+                                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Amber, trackColor = Surface2)
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp), color = Amber, trackColor = Surface2)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                buildString {
+                                    append(locked.phase.ifBlank { "正在检查相机锁定标记…" })
+                                    if (locked.total > 0) append("（${locked.scanned}/${locked.total}）")
+                                },
+                                color = Amber,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (locked.lastResult.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(locked.lastResult, color = OkGreen, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
+                        if (locked.error?.isNotBlank() == true) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(locked.error ?: "", color = WarnRed, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
                     }
-                    InfoButton(
-                        title = "下载",
-                        text = "下载相机里所有锁定的照片和视频。\n\n首次使用会先完整核对一次相机并建立基线；之后直接读取本地缓存快速入队。",
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    OutlinedButton(
-                        onClick = { vm.refreshLockedStatus() },
-                        enabled = connected && !locked.scanning,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text(if (locked.scanning) "处理中" else "刷新锁定", fontSize = 12.sp) }
-                    InfoButton(
-                        title = "刷新锁定",
-                        text = "重新读取相机里所有照片和视频的锁定状态，只更新状态，不会自动下载。\n\n用于 App 未运行时，你在相机上补锁或取消了旧照片的锁定。",
-                    )
-                }
-                if (failedLocked.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { failedLocked.forEach { vm.retryTask(it.id) } },
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text("重试 (${failedLocked.size})", fontSize = 12.sp, color = WarnRed) }
-                }
-                if (locked.scanning) {
-                    Spacer(Modifier.height(10.dp))
-                    val p = if (locked.total > 0) (locked.scanned.toFloat() / locked.total).coerceIn(0f, 1f) else 0f
-                    if (p > 0f) {
-                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Amber, trackColor = Surface2)
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp), color = Amber, trackColor = Surface2)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        buildString {
-                            append(locked.phase.ifBlank { "正在检查相机锁定标记…" })
-                            if (locked.total > 0) append("（${locked.scanned}/${locked.total}）")
-                        },
-                        color = Amber,
-                        fontSize = 12.sp,
-                    )
-                }
-                if (locked.lastResult.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(locked.lastResult, color = OkGreen, fontSize = 12.sp, lineHeight = 17.sp)
-                }
-                if (locked.error?.isNotBlank() == true) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(locked.error ?: "", color = WarnRed, fontSize = 12.sp, lineHeight = 17.sp)
                 }
             }
         }

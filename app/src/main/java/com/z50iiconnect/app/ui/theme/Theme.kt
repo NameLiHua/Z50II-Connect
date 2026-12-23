@@ -29,14 +29,14 @@ data class ZPalette(
 
 val DarkPalette = ZPalette(
     isDark = true,
-    background = Color(0xFF0E0F12),
-    surface1 = Color(0xFF17191E),
-    surface2 = Color(0xFF23262D),
-    border = Color(0xFF262A32),
+    background = Color(0xFF0C0E12),
+    surface1 = Color(0xFF15181E),
+    surface2 = Color(0xFF20242C),
+    border = Color(0xFF262B34),
     track = Color(0xFF15171B),
     ink = Color(0xFF0E0F12),
     textMain = Color(0xFFF2F3F5),
-    textMuted = Color(0xFF9AA1AD),
+    textMuted = Color(0xFF959EAC),
     accent = Color(0xFFFFB300),
     okGreen = Color(0xFF63D18B),
     warnRed = Color(0xFFFF6B6B),
@@ -46,15 +46,15 @@ val DarkPalette = ZPalette(
 /** Default theme: white background, white cards, dark text, readable dark amber accent. */
 val LightPalette = ZPalette(
     isDark = false,
-    background = Color(0xFFFFFFFF),
+    background = Color(0xFFF6F7F9),
     surface1 = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFF2F4F7),
-    border = Color(0xFFE1E5EC),
-    track = Color(0xFFE3E7ED),
+    surface2 = Color(0xFFF0F2F6),
+    border = Color(0xFFE4E8EF),
+    track = Color(0xFFEAEDF2),
     ink = Color(0xFFFFFFFF),
     textMain = Color(0xFF15171C),
-    textMuted = Color(0xFF5F6875),
-    accent = Color(0xFF9A5A00),
+    textMuted = Color(0xFF687180),
+    accent = Color(0xFFB26A00),
     okGreen = Color(0xFF1B7F46),
     warnRed = Color(0xFFC62828),
     infoBlue = Color(0xFF0B6FA8),
@@ -89,6 +89,14 @@ val AppBackground: Color
 
 /** Fixed light-on-photo overlay chip color; intentionally identical in both themes. */
 val PhotoTagBackground = Color(0xCC0E0F12)
+
+/** Primary CTA gradient: warm amber tech accent that works on both light and dark surfaces. */
+val AccentGradientStart: Color
+    @Composable @ReadOnlyComposable get() = if (LocalZPalette.current.isDark) Color(0xFFFFC857) else Color(0xFFFFD36A)
+val AccentGradientEnd: Color
+    @Composable @ReadOnlyComposable get() = Color(0xFFFF9F1A)
+val OnAccentGradient: Color
+    @Composable @ReadOnlyComposable get() = Color(0xFF201400)
 
 private fun scheme(p: ZPalette) = if (p.isDark) {
     darkColorScheme(

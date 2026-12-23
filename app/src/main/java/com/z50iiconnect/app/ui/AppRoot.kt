@@ -189,9 +189,9 @@ fun AppRoot(vm: MainViewModel) {
                             icon = { Icon(tab.icon, null, modifier = Modifier.size(21.dp)) },
                             label = { Text(tab.label, fontSize = 10.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Ink,
+                                selectedIconColor = Amber,
                                 selectedTextColor = Amber,
-                                indicatorColor = Amber,
+                                indicatorColor = Amber.copy(alpha = 0.14f),
                                 unselectedIconColor = TextMuted,
                                 unselectedTextColor = TextMuted,
                             ),

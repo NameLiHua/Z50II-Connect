@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -32,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -43,10 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.z50iiconnect.app.ui.theme.AccentGradientEnd
+import com.z50iiconnect.app.ui.theme.AccentGradientStart
 import com.z50iiconnect.app.ui.theme.Amber
 import com.z50iiconnect.app.ui.theme.BorderColor
 import com.z50iiconnect.app.ui.theme.Ink
 import com.z50iiconnect.app.ui.theme.OkGreen
+import com.z50iiconnect.app.ui.theme.OnAccentGradient
 import com.z50iiconnect.app.ui.theme.PhotoTagBackground
 import com.z50iiconnect.app.ui.theme.Surface1
 import com.z50iiconnect.app.ui.theme.Surface2
@@ -91,7 +97,7 @@ fun ZCard(
     color: Color = Surface1,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(20.dp)
     val base = modifier
         .fillMaxWidth()
         .clip(shape)
@@ -103,6 +109,68 @@ fun ZCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(modifier = Modifier.padding(padding), content = content)
+    }
+}
+
+@Composable
+fun StatusDotLabel(text: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Surface1,
+        contentColor = color,
+        border = BorderStroke(1.dp, BorderColor),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+            Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun PrimaryGradientButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    height: Dp = 54.dp,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val start = AccentGradientStart
+    val end = AccentGradientEnd
+    val onGradient = OnAccentGradient
+    Box(
+        modifier = modifier
+            .height(height)
+            .shadow(
+                elevation = if (enabled) 10.dp else 0.dp,
+                shape = shape,
+                ambientColor = end.copy(alpha = 0.45f),
+                spotColor = end.copy(alpha = 0.45f),
+            )
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(start, end)))
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, tint = onGradient, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, color = onGradient, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

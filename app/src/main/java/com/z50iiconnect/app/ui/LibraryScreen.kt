@@ -352,7 +352,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             .padding(14.dp)
                             .clickable { scope.launch { gridState.animateScrollToItem(0) } },
                     ) {
-                        Text("↑ 跳到最新", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("↑ 最新", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -410,9 +410,9 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (selected) Amber else Surface1,
-        contentColor = if (selected) Ink else TextMuted,
-        border = BorderStroke(1.dp, if (selected) Amber else BorderColor),
+        color = if (selected) Amber.copy(alpha = 0.14f) else Surface1,
+        contentColor = if (selected) Amber else TextMuted,
+        border = BorderStroke(1.dp, if (selected) Amber.copy(alpha = 0.55f) else BorderColor),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Text(
