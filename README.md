@@ -83,7 +83,7 @@
 - **页面精简**：即拍记录默认只预览 2 条，支持“显示全部 / 收起”；已移除冗长技术原理说明，只保留操作与状态。
 - **传完删除相机原片**：独立开关，开启前必须弹窗确认。
 
-### 5. 视频（视频页）
+### 5. 视频（已合并到浏览页）
 
 - 列出 `kind=VIDEO`（MOV / MP4 等）的视频对象，显示数量、合计大小、已导入数；支持 全部 / 未导入 / 已导入 筛选、全选未导入、批量 / 单条下载。
 - **原文件传输**：按原始字节下载，不压缩、不转码、不改码率；保存到系统媒体库 `Movies/Z50II Connect`。
@@ -111,8 +111,8 @@
 
 ### 7. 界面与主题
 
-- 五个底部标签页：**浏览 / 锁定 / 即拍 / 视频 / 设置**。
-- **默认白色主题**，设置页与浏览页右上角可切换深色主题并持久化；全屏预览固定黑底便于看片。
+- 四个底部标签页：**即拍（首页）/ 浏览 / 锁定 / 设置**；视频已合并到浏览页，不再单独设置 Tab。
+- 白色科技主题：冷白背景 + 纯白卡片 + 琥珀渐变主按钮；可在设置页切换深色主题并持久化；全屏预览固定黑底便于看片。
 - 统一视觉规范：页面标题 22sp、卡片圆角 14dp、内边距 14dp、浅色强调色 `#9A5A00`。
 - 设置页分组：外观 / 传输 / 连接 / 诊断 / 关于。
 - 传输队列默认只展示最近 2 条任务，显示“查看全部任务（n 条）→”进入完整队列子页；诊断日志默认折叠。
@@ -190,13 +190,25 @@ z50ii_connect/
 D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :app:assembleDebug -Pstage=3 --console=plain
 ```
 
-产物：`app/build/outputs/apk/debug/app-debug.apk`
-
-复制为交付名（可选）：
+### 发布版（推荐，R8 精简）
 
 ```powershell
-Copy-Item app\build\outputs\apk\debug\app-debug.apk deliverables\apk\z50ii-connect-1.0.0-v3-debug.apk -Force
+D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :app:assembleRelease -Pstage=3 --console=plain
 ```
+
+产物：`app/build/outputs/apk/release/app-release.apk`（约 3.4 MB，R8 + 资源压缩，当前仍使用 debug 签名）
+
+```powershell
+Copy-Item app\build\outputs\apk\release\app-release.apk deliverables\apk\z50ii-connect-1.0.0-v3-release.apk -Force
+```
+
+### Debug 版（开发调试）
+
+```powershell
+D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :app:assembleDebug -Pstage=3 --console=plain
+```
+
+产物：`app/build/outputs/apk/debug/app-debug.apk`
 
 ### 版本参数说明
 
@@ -227,7 +239,7 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 
 ## 安装与权限
 
-- **APK 安装**：V3 为 debug 签名 APK（`com.z50iiconnect.app`，versionCode 4 / 1.0.0-v3），适合自用测试；正式分发请配置自己的 release keystore。
+- **APK 安装**：V3 发布版（`com.z50iiconnect.app`，versionCode 4 / 1.0.0-v3，R8 精简约 3.4 MB）使用 debug 私钥签名，适合自用安装与测试；正式上架请配置自己的 release keystore。
 - **权限**：附近设备 / 位置（扫描相机 Wi‑Fi 或热点模式）、通知（前台传输服务与恢复提醒）、照片 / 视频媒体库写入（Android 10+ 通过 MediaStore 发布，通常无需广泛存储权限）；热点模式可能需要系统设置中开启个人热点。
 - **基本使用**：
   1. 打开 App →「连接 Z50II」选择“相机连我的手机热点”或“手机连相机 Wi‑Fi”；
@@ -241,11 +253,13 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 
 ## 版本与交付物
 
-当前交付 **V3（1.0.0-v3）**：
+当前交付 **V3 更新版（1.0.0-v3，2026-12-23）**：
 
-- APK：`deliverables/apk/z50ii-connect-1.0.0-v3-debug.apk`
-- 大小约 61.6 MB，debug 签名；构建产物不纳入 Git。
-- 历史版本 V1 / V2 / V2.5 保留在 `deliverables/apk/` 仅作记录，不再维护。
+- APK：`deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`
+- 大小：3,381,747 bytes（R8 + 资源压缩；基于 debug 私钥签名）
+- SHA-256：`fe4305670dd8d7b571a0e572870e1c4d6bc2f41354f15df9458229711ffe7c1a`
+- GitHub Releases：https://github.com/NameLiHua/Z50II-Connect/releases/tag/v1.0.0-v3.1
+- 历史版本 V1 / V2 / V2.5 及旧版 debug APK 保留在 `deliverables/apk/` 仅作记录，不再维护。
 - 版本详细变更见 [`docs/versions.md`](docs/versions.md)，设计与优化记录见 [`docs/optimization-plan.md`](docs/optimization-plan.md)。
 
 ---
@@ -265,7 +279,7 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - **视频时长**：仅已导入视频可读取时长；视频按原文件传输，不做压缩转码。
 - **厂商 ROM 差异**：`WifiNetworkSpecifier`、后台前台服务、电池优化、热点设置 Intent 在不同品牌手机上表现不同，连接医生只能尽力检测与跳转。
 - **后台限制**：手动“强行停止”应用后 Android 禁止自启，需要用户手动重开一次；重开后按持久偏移续传并保留监听。
-- **签名**：当前 APK 是 debug 签名，不适合直接上架应用商店；开源构建请使用自己的 release keystore。
+- **签名**：当前发布版 APK 使用 debug 私钥签名，不适合直接上架应用商店；开源构建请使用自己的 release keystore。
 
 ---
 
