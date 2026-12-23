@@ -43,7 +43,7 @@ val DarkPalette = ZPalette(
     infoBlue = Color(0xFF7FD1FF),
 )
 
-/** Default theme: white background, white cards, dark text, readable dark amber accent. */
+/** Default theme: white background, white cards, dark text, bright amber accent matching dark theme. */
 val LightPalette = ZPalette(
     isDark = false,
     background = Color(0xFFF6F7F9),
@@ -54,7 +54,7 @@ val LightPalette = ZPalette(
     ink = Color(0xFFFFFFFF),
     textMain = Color(0xFF15171C),
     textMuted = Color(0xFF687180),
-    accent = Color(0xFFB26A00),
+    accent = Color(0xFFFFB300),
     okGreen = Color(0xFF1B7F46),
     warnRed = Color(0xFFC62828),
     infoBlue = Color(0xFF0B6FA8),
@@ -92,7 +92,7 @@ val PhotoTagBackground = Color(0xCC0E0F12)
 
 /** Primary CTA gradient: warm amber tech accent that works on both light and dark surfaces. */
 val AccentGradientStart: Color
-    @Composable @ReadOnlyComposable get() = if (LocalZPalette.current.isDark) Color(0xFFFFC857) else Color(0xFFFFD36A)
+    @Composable @ReadOnlyComposable get() = Color(0xFFFFC857)
 val AccentGradientEnd: Color
     @Composable @ReadOnlyComposable get() = Color(0xFFFF9F1A)
 val OnAccentGradient: Color
@@ -120,7 +120,7 @@ private fun scheme(p: ZPalette) = if (p.isDark) {
 } else {
     lightColorScheme(
         primary = p.accent,
-        onPrimary = Color.White,
+        onPrimary = Color(0xFF1A1200),
         primaryContainer = Color(0xFFFFE2B8),
         onPrimaryContainer = Color(0xFF3A2300),
         secondary = p.infoBlue,

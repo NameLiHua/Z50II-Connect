@@ -121,13 +121,13 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     Button(onClick = { vm.setDarkTheme(false) }, modifier = Modifier.weight(1f)) {
                         Icon(AppIcons.LightMode, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("白色（默认）", fontSize = 13.sp)
+                        Text("白色", fontSize = 13.sp)
                     }
                 } else {
                     OutlinedButton(onClick = { vm.setDarkTheme(false) }, modifier = Modifier.weight(1f)) {
                         Icon(AppIcons.LightMode, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("白色（默认）", fontSize = 13.sp)
+                        Text("白色", fontSize = 13.sp)
                     }
                 }
                 if (settings.darkTheme) {

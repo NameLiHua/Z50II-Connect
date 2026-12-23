@@ -287,3 +287,9 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - `:ptp-core:test :app:assembleRelease -Pstage=3` 通过；release 3,381,619 bytes（与上一版一致），SHA-256 前 12 位 `09334FA3E07B`，已覆盖 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
 - 已编译验证：主题配色、`PrimaryGradientButton`/`StatusDotLabel`/`ZCard` 新样式、即拍首页 hero 布局、锁定页主卡片、浏览页筛选与底部导航样式。
 - 待真机验证：浅色/深色主题下即拍首页环形图标与渐变按钮显示、锁定页渐变按钮与刷新胶囊、浏览页筛选选中态、底部导航选中胶囊；以及开启/关闭即拍、锁定下载/刷新、多选筛选回归。
+
+## 2026-12-23 白色主题亮琥珀修复 + 预览底部安全区记录
+
+- `:ptp-core:test :app:assembleRelease -Pstage=3` 通过；release 3,381,747 bytes，SHA-256 前 12 位 `9367B6444B8E`，已覆盖 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
+- 已编译验证：浅色强调色与 onPrimary、设置页主题按钮文案、预览 Dialog 安全区与底部面板边距。
+- 待真机验证：白色主题下各页主按钮/图标/筛选标签为亮琥珀色；设置页“白色/深色”按钮高度正常；浏览预览与锁定预览底部“尚未导入/已导入/下载/播放”面板完整显示且留有富余空间。
