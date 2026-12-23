@@ -113,6 +113,9 @@ class TransferManager(
     private var workerJob: Job? = null
     private val scanMutex = Mutex()
     private val lockCheckJobs = ConcurrentHashMap<Int, Job>()
+    private val busyDeleteRounds = ConcurrentHashMap<Long, Int>()
+    private val deleteDrainLock = Any()
+    private var deleteDrainJob: Job? = null
 
     private val _runtime = MutableStateFlow(TransferRuntimeState())
     val runtime: StateFlow<TransferRuntimeState> = _runtime.asStateFlow()
@@ -667,6 +670,16 @@ class TransferManager(
         }
     }
 
+    private fun scheduleDeleteDrain(delayMs: Long) {
+        synchronized(deleteDrainLock) {
+            if (deleteDrainJob?.isActive == true) return
+            deleteDrainJob = scope.launch {
+                delay(delayMs)
+                drainPendingCameraDeletes()
+            }
+        }
+    }
+
     private suspend fun drainPendingCameraDeletes() {
         val dao = db.transferDao()
         for (task in dao.getPendingCameraDeletes()) {
@@ -714,13 +727,45 @@ class TransferManager(
                 log.i(TAG, "相机原片已不存在（已按文件名与大小核对），视为已删除：${task.filename}")
                 return
             }
-            scheduler.submit(PtpScheduler.PRIORITY_TRANSFER) { c -> c.deleteObject(handle) }.await()
+            var busyAttempt = 0
+            while (true) {
+                try {
+                    scheduler.submit(PtpScheduler.PRIORITY_TRANSFER) { c -> c.deleteObject(handle) }.await()
+                    break
+                } catch (e: PtpException) {
+                    // Right after a live shot the camera is still flushing the file to the card and answers
+                    // DeviceBusy to DeleteObject; retry briefly before deferring to the background drain.
+                    if (e.code == Ptp.RESP_DEVICE_BUSY && busyAttempt < 2) {
+                        busyAttempt++
+                        delay(500L * busyAttempt)
+                        continue
+                    }
+                    throw e
+                }
+            }
+            busyDeleteRounds.remove(task.id)
             db.objectDao().deleteHandles(task.cameraKey, task.storageId, listOf(task.handle, handle))
             dao.updateDeleteResult(task.id, true, null, System.currentTimeMillis())
             log.i(TAG, "已删除相机原片 ${task.filename}（任务 #${task.id}，句柄 $handle）")
         } catch (e: CancellationException) {
             throw e
         } catch (e: PtpException) {
+            if (e.code == Ptp.RESP_DEVICE_BUSY) {
+                val round = (busyDeleteRounds[task.id] ?: 0) + 1
+                if (round <= MAX_BUSY_DELETE_ROUNDS) {
+                    busyDeleteRounds[task.id] = round
+                    // Treat Busy as transient: keep deleteError null so the scheduled drain picks it up again.
+                    dao.updateDeleteResult(task.id, false, null, System.currentTimeMillis())
+                    log.w(TAG, "相机正忙，第 $round 轮稍后自动重试删除：${task.filename}")
+                    scheduleDeleteDrain(3000L * round)
+                } else {
+                    busyDeleteRounds.remove(task.id)
+                    val msg = "Ptp DeviceBusy（已重试 $round 轮仍忙）"
+                    dao.updateDeleteResult(task.id, false, msg, System.currentTimeMillis())
+                    log.w(TAG, "删除相机原片失败 ${task.filename}：$msg")
+                }
+                return
+            }
             val msg = "Ptp ${Ptp.responseName(e.code)}"
             dao.updateDeleteResult(task.id, false, msg, System.currentTimeMillis())
             log.w(TAG, "删除相机原片失败 ${task.filename}：$msg")
@@ -952,5 +997,6 @@ class TransferManager(
 
     companion object {
         private const val TAG = "Transfer"
+        private const val MAX_BUSY_DELETE_ROUNDS = 5
     }
 }
