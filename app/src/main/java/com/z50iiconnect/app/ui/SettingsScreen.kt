@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -22,17 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Cached
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,7 +105,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         ZCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (settings.darkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                    if (settings.darkTheme) AppIcons.DarkMode else AppIcons.LightMode,
                     null,
                     tint = Amber,
                     modifier = Modifier.size(18.dp),
@@ -130,26 +119,26 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!settings.darkTheme) {
                     Button(onClick = { vm.setDarkTheme(false) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.LightMode, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.LightMode, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("白色（默认）", fontSize = 13.sp)
                     }
                 } else {
                     OutlinedButton(onClick = { vm.setDarkTheme(false) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.LightMode, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.LightMode, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("白色（默认）", fontSize = 13.sp)
                     }
                 }
                 if (settings.darkTheme) {
                     Button(onClick = { vm.setDarkTheme(true) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.DarkMode, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.DarkMode, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("深色", fontSize = 13.sp)
                     }
                 } else {
                     OutlinedButton(onClick = { vm.setDarkTheme(true) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.DarkMode, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.DarkMode, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("深色", fontSize = 13.sp)
                     }
@@ -274,7 +263,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         // region preferences
         ZCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Tune, null, tint = Amber, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Tune, null, tint = Amber, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("传输偏好", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
@@ -295,7 +284,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         TransferFormat.RAW -> "跳过 JPEG/HEIF"
                     },
                     selected = selected,
-                    trailing = { if (selected) Icon(Icons.Rounded.CheckCircle, "已选择", tint = Amber, modifier = Modifier.size(18.dp)) },
+                    trailing = { if (selected) Icon(AppIcons.CheckCircle, "已选择", tint = Amber, modifier = Modifier.size(18.dp)) },
                     onClick = { vm.setTransferFormat(fmt) },
                 )
             }
@@ -317,7 +306,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         // region cache
         ZCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Cached, null, tint = InfoBlue, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Cached, null, tint = InfoBlue, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("缓存与存储", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
@@ -431,7 +420,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         // region diagnostics
         ZCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.BugReport, null, tint = Amber, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.BugReport, null, tint = Amber, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("诊断与连接医生", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
@@ -455,7 +444,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
+                    Icon(AppIcons.ContentCopy, null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("复制诊断摘要", fontSize = 12.sp)
                 }
@@ -512,7 +501,7 @@ private fun QueueFullPage(vm: MainViewModel, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Rounded.ArrowBack, "返回设置", tint = Amber)
+                Icon(AppIcons.ArrowBack, "返回设置", tint = Amber)
             }
             Column(Modifier.weight(1f)) {
                 Text("全部传输任务", fontSize = 20.sp, fontWeight = FontWeight.Bold)

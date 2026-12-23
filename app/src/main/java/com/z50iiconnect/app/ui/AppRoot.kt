@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -27,12 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -86,11 +80,11 @@ import com.z50iiconnect.app.ui.theme.WarnRed
 import com.z50iiconnect.app.ui.theme.Z50Theme
 
 enum class AppTab(val label: String, val icon: ImageVector) {
-    BROWSE("浏览", Icons.Rounded.PhotoLibrary),
-    LOCKED("锁定", Icons.Rounded.Lock),
-    LIVE("即拍", Icons.Rounded.Bolt),
-    VIDEO("视频", Icons.Rounded.VideoLibrary),
-    SETTINGS("设置", Icons.Rounded.Settings),
+    BROWSE("浏览", AppIcons.PhotoLibrary),
+    LOCKED("锁定", AppIcons.Lock),
+    LIVE("即拍", AppIcons.Bolt),
+    VIDEO("视频", AppIcons.VideoLibrary),
+    SETTINGS("设置", AppIcons.Settings),
 }
 
 fun tabsForStage(stage: Int): List<AppTab> = when {

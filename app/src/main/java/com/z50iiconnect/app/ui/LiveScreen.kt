@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,11 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -80,7 +75,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             }
             ZCard(color = if (live.active) OkGreen.copy(alpha = 0.10f) else com.z50iiconnect.app.ui.theme.Surface1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Bolt, null, tint = statusColor, modifier = Modifier.size(26.dp))
+                    Icon(AppIcons.Bolt, null, tint = statusColor, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -129,7 +124,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         }
                     } else {
                         Button(onClick = { vm.enableLive() }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.Bolt, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(if (connected) "开启即拍即传" else "开启（连接相机后开始监听）")
                         }
@@ -217,7 +212,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             }
                         }
                         when (task.status) {
-                            "COMPLETED" -> Icon(Icons.Rounded.CheckCircle, null, tint = OkGreen, modifier = Modifier.size(20.dp))
+                            "COMPLETED" -> Icon(AppIcons.CheckCircle, null, tint = OkGreen, modifier = Modifier.size(20.dp))
                             "FAILED" -> OutlinedButton(
                                 onClick = { vm.retryTask(task.id) },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),

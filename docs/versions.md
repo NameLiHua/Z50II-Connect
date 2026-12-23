@@ -111,3 +111,10 @@
 
 - 删除相机原片遇到 `Ptp DeviceBusy` 时先短间隔重试（0.5s/1s/1.5s），仍忙则保留待删除状态并后台按 3s 递增间隔重试最多 5 轮；不再立即在即拍界面报删除失败。
 - 新增 `docs/size-reduction-plan.md`：APK 体积拆解与分阶段缩减方案。
+
+## 2026-12-23 体积缩减阶段 1 + 2（release 3.2 MB）
+
+- 移除 `material-icons-extended`（约 14 MB dex / 9800+ 图标），改为本地 `AppIcons.kt`（仅 30 个实际使用的 24x24 矢量图标）。
+- release 开启 R8（`isMinifyEnabled=true`）+ 资源裁剪（`isShrinkResources=true`），新增 `app/proguard-rules.pro` 保留 Room/WorkManager/Coil 反射入口；release 沿用 debug 签名，可直接覆盖升级已有 V3。
+- 交付包：`deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`，**3,365,235 bytes（3.21 MiB）**，dex 2.90 MB、res 0.01 MB、lib 0.04 MB；SHA-256 前 12 位 `1D517F5C6E1E`，versionCode 4 / 1.0.0-v3。
+- 体积从 61.6 MB 降到 3.21 MB（约 -94.8%）；不需要阶段 3 的 Coil/WorkManager 改造。

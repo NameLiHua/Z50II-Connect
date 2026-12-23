@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import android.graphics.Color
 import android.os.Bundle

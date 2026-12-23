@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -33,17 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircleOutline
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -162,7 +151,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp)) {
             if (selectionMode) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { selection = emptySet() }) { Icon(Icons.Rounded.Close, "退出多选", tint = Amber) }
+                    IconButton(onClick = { selection = emptySet() }) { Icon(AppIcons.Close, "退出多选", tint = Amber) }
                     Text("已选 ${selection.size} 项", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { selection = emptySet() }) { Text("取消") }
                 }
@@ -189,16 +178,16 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     }
                     IconButton(onClick = { vm.setDarkTheme(!settings.darkTheme) }) {
                         Icon(
-                            if (settings.darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            if (settings.darkTheme) AppIcons.LightMode else AppIcons.DarkMode,
                             contentDescription = if (settings.darkTheme) "切换到白色主题" else "切换到深色主题",
                             tint = TextMuted,
                         )
                     }
                     IconButton(onClick = { vm.refreshIndex() }, enabled = connected != null) {
-                        Icon(Icons.Rounded.Refresh, "刷新索引", tint = if (connected != null) Amber else TextMuted)
+                        Icon(AppIcons.Refresh, "刷新索引", tint = if (connected != null) Amber else TextMuted)
                     }
                     IconButton(onClick = { vm.refreshCacheSize(); menu = true }) {
-                        Icon(Icons.Rounded.PhotoLibrary, "更多", tint = TextMuted)
+                        Icon(AppIcons.PhotoLibrary, "更多", tint = TextMuted)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("刷新索引") }, onClick = { menu = false; vm.refreshIndex() })
@@ -282,7 +271,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         }
                     } else {
                         EmptyState(
-                            icon = Icons.Rounded.PhotoLibrary,
+                            icon = AppIcons.PhotoLibrary,
                             title = if (objects.isEmpty()) "还没有照片" else "当前筛选下没有照片",
                             body = if (objects.isEmpty()) "确认相机存储卡有照片后点右上角刷新。" else "换一个筛选条件试试。",
                         )
@@ -366,7 +355,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         },
                         enabled = selectedObjects.isNotEmpty(),
                     ) {
-                        Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.Download, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("下载 (${selectedObjects.size})", fontSize = 13.sp)
                     }
@@ -472,7 +461,7 @@ private fun ThumbCell(
                         .border(1.dp, if (selected) Amber else Color.White.copy(alpha = 0.7f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) Icon(Icons.Rounded.CheckCircle, "已选中", tint = Ink, modifier = Modifier.size(17.dp))
+                    if (selected) Icon(AppIcons.CheckCircle, "已选中", tint = Ink, modifier = Modifier.size(17.dp))
                 }
             }
         } else if (obj.isProtected) {
@@ -480,7 +469,7 @@ private fun ThumbCell(
                 modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Amber.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Lock, "已锁定", tint = Ink, modifier = Modifier.size(12.dp))
+                Icon(AppIcons.Lock, "已锁定", tint = Ink, modifier = Modifier.size(12.dp))
             }
         }
         // Bottom gradient + imported mark / filename
@@ -490,7 +479,7 @@ private fun ThumbCell(
         )
         if (obj.imported) {
             Row(Modifier.align(Alignment.BottomStart).padding(start = 5.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CheckCircle, "已导入", tint = OkGreen, modifier = Modifier.size(12.dp))
+                Icon(AppIcons.CheckCircle, "已导入", tint = OkGreen, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(3.dp))
                 Text("已导入", color = OkGreen, fontSize = 9.sp, fontWeight = FontWeight.Medium)
             }
@@ -600,7 +589,7 @@ fun PhotoPreviewOverlay(
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     // Top bar
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "返回", tint = Color.White) }
+                        IconButton(onClick = onClose) { Icon(AppIcons.Close, "返回", tint = Color.White) }
                         Column(Modifier.weight(1f)) {
                             Text(
                                 latest.filename.ifBlank { "照片 #${latest.handle}" },
@@ -625,14 +614,14 @@ fun PhotoPreviewOverlay(
                         }
                         if (latest.isProtected) {
                             Spacer(Modifier.width(6.dp))
-                            Pill("已锁定", Amber, icon = Icons.Rounded.Lock)
+                            Pill("已锁定", Amber, icon = AppIcons.Lock)
                             Spacer(Modifier.width(8.dp))
                         }
                         if (selectionKeys != null && onToggleSelection != null) {
                             val checked = latest.key in selectionKeys
                             IconButton(onClick = { onToggleSelection(latest) }) {
                                 Icon(
-                                    if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline,
+                                    if (checked) AppIcons.CheckCircle else AppIcons.AddCircleOutline,
                                     contentDescription = if (checked) "取消选中" else "选中",
                                     tint = if (checked) Amber else Color.White,
                                 )
@@ -699,7 +688,7 @@ fun PhotoPreviewOverlay(
                                 }
                                 if (latest.imported || activeTask?.status == "COMPLETED") {
                                     Spacer(Modifier.width(8.dp))
-                                    Pill("已导入", OkGreen, icon = Icons.Rounded.CheckCircle)
+                                    Pill("已导入", OkGreen, icon = AppIcons.CheckCircle)
                                 }
                             }
 
@@ -710,7 +699,7 @@ fun PhotoPreviewOverlay(
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     ) {
-                                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(17.dp))
+                                        Icon(AppIcons.Refresh, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text("重试这个文件", fontSize = 14.sp, lineHeight = 20.sp)
                                     }
@@ -725,7 +714,7 @@ fun PhotoPreviewOverlay(
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     ) {
-                                        Icon(Icons.Rounded.CloudDownload, null, modifier = Modifier.size(17.dp))
+                                        Icon(AppIcons.CloudDownload, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(if (useDelete) "下载后删原片" else "下载原图", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                                     }

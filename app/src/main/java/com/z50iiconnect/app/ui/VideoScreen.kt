@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import android.content.Intent
 import android.media.MediaMetadataRetriever
@@ -23,13 +23,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,7 +96,7 @@ fun VideoScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     )
                 }
                 IconButton(onClick = { vm.refreshIndex() }, enabled = connected) {
-                    Icon(Icons.Rounded.Refresh, "刷新索引", tint = if (connected) Amber else TextMuted)
+                    Icon(AppIcons.Refresh, "刷新索引", tint = if (connected) Amber else TextMuted)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -145,7 +138,7 @@ fun VideoScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             if (visible.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState(
-                        icon = Icons.Rounded.Movie,
+                        icon = AppIcons.Movie,
                         title = if (videos.isEmpty()) "还没有发现视频" else "当前筛选下没有视频",
                         body = if (videos.isEmpty()) "连接相机后点右上角刷新。" else "切换筛选条件试试。",
                     )
@@ -188,7 +181,7 @@ fun VideoScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         enabled = connected,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, null, modifier = Modifier.size(15.dp))
+                        Icon(AppIcons.CloudDownload, null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("下载 (${selection.size})", fontSize = 12.sp)
                     }
@@ -262,7 +255,7 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
                 if (f != null) {
                     ThumbImage(file = f, contentDescription = obj.filename, modifier = Modifier.fillMaxSize())
                 } else {
-                    Icon(Icons.Rounded.Movie, null, tint = TextMuted.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                    Icon(AppIcons.Movie, null, tint = TextMuted.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
                 }
                 Box(Modifier.align(Alignment.BottomStart).padding(4.dp)) {
                     SmallTag(obj.ext.uppercase(), Color(0xFF7FD1FF))
@@ -323,7 +316,7 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
                         .then(if (checked) Modifier else Modifier.background(Surface2, CircleShape)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (checked) Icon(Icons.Rounded.CheckCircle, null, tint = Ink, modifier = Modifier.size(18.dp))
+                    if (checked) Icon(AppIcons.CheckCircle, null, tint = Ink, modifier = Modifier.size(18.dp))
                 }
                 when {
                     activeTask?.status == "FAILED" -> OutlinedButton(
@@ -336,7 +329,7 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
                         enabled = mediaUri != null,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(15.dp))
+                        Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(15.dp))
                         Text("播放", fontSize = 11.sp)
                     }
                     else -> Button(
@@ -344,7 +337,7 @@ private fun VideoRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Bool
                         enabled = connected,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Icon(Icons.Rounded.Download, null, modifier = Modifier.size(13.dp))
+                        Icon(AppIcons.Download, null, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(2.dp))
                         Text("下载", fontSize = 11.sp)
                     }

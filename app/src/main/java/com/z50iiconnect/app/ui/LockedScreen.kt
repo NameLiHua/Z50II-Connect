@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,12 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -128,7 +122,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                             Spacer(Modifier.width(6.dp))
                         } else {
-                            Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(16.dp))
+                            Icon(AppIcons.Lock, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                         }
                         Text(if (locked.scanning) "扫描中…" else "扫描并传输锁定照片", fontSize = 13.sp)
@@ -187,7 +181,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         )
                         Spacer(Modifier.width(6.dp))
                     }
-                    Icon(if (showSettings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = TextMuted)
+                    Icon(if (showSettings) AppIcons.ExpandLess else AppIcons.ExpandMore, null, tint = TextMuted)
                 }
                 if (showSettings) {
                     Spacer(Modifier.height(10.dp))
@@ -244,7 +238,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         if (protectedObjects.isEmpty()) {
             item {
                 EmptyState(
-                    icon = Icons.Rounded.Lock,
+                    icon = AppIcons.Lock,
                     title = "还没有发现锁定照片",
                     body = "连接相机后点“扫描并传输锁定照片”。",
                 )
@@ -326,7 +320,7 @@ private fun ProtectedRow(obj: CameraObjectEntity, vm: MainViewModel, connected: 
                 Spacer(Modifier.height(4.dp))
                 when {
                     obj.imported -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = OkGreen, modifier = Modifier.size(13.dp))
+                        Icon(AppIcons.CheckCircle, null, tint = OkGreen, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
                         val deleteNote = when {
                             activeTask?.deleteDone == true -> "已导入并删除相机原片"
@@ -360,7 +354,7 @@ private fun ProtectedRow(obj: CameraObjectEntity, vm: MainViewModel, connected: 
                     enabled = connected && obj.infoLoaded,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(14.dp))
+                    Icon(AppIcons.Download, null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(3.dp))
                     Text("下载", fontSize = 12.sp)
                 }

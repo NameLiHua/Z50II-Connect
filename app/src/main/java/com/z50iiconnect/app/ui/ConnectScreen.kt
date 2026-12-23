@@ -1,4 +1,4 @@
-package com.z50iiconnect.app.ui
+﻿package com.z50iiconnect.app.ui
 
 import android.Manifest
 import android.content.Context
@@ -29,18 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -169,7 +157,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 ModeCard(
                     modifier = Modifier.weight(1f),
                     selected = mode == SettingsStore.TOPOLOGY_HOTSPOT,
-                    icon = Icons.Rounded.WifiTethering,
+                    icon = AppIcons.WifiTethering,
                     title = "相机连我的手机热点",
                     tag = "推荐 · 5GHz 更稳",
                     desc = "相机接入手机热点，本机扫描 15740 端口找到它",
@@ -179,7 +167,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 ModeCard(
                     modifier = Modifier.weight(1f),
                     selected = mode == SettingsStore.TOPOLOGY_AP,
-                    icon = Icons.Rounded.Wifi,
+                    icon = AppIcons.Wifi,
                     title = "手机连相机 Wi-Fi",
                     tag = "兜底方案",
                     desc = "加入相机自己发出的热点，再按相机网关连接",
@@ -242,7 +230,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.CheckCircle, null, tint = OkGreen, modifier = Modifier.size(16.dp))
+                                Icon(AppIcons.CheckCircle, null, tint = OkGreen, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(ip, modifier = Modifier.weight(1f), fontSize = 14.sp)
                                 Button(
@@ -318,7 +306,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                                     modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { ssidInput = ssid },
                                 ) {
                                     Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Wifi, null, tint = if (selected) Amber else TextMuted, modifier = Modifier.size(16.dp))
+                                        Icon(AppIcons.Wifi, null, tint = if (selected) Amber else TextMuted, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(ssid, color = if (selected) Amber else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
                                     }
@@ -371,7 +359,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         item {
             ZCard(onClick = { vm.refreshDoctor(); showDoctor = true }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Build, null, tint = Amber, modifier = Modifier.size(20.dp))
+                    Icon(AppIcons.Build, null, tint = Amber, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text("连接不上？打开“连接医生”", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -512,7 +500,7 @@ private fun StepProgressCard(state: ConnectionState) {
 private fun FailedCard(state: ConnectionState.Failed, vm: MainViewModel) {
     ZCard(color = com.z50iiconnect.app.ui.theme.WarnRed.copy(alpha = 0.10f)) {
         Row(verticalAlignment = Alignment.Top) {
-            Icon(Icons.Rounded.Error, null, tint = WarnRed, modifier = Modifier.size(20.dp))
+            Icon(AppIcons.Error, null, tint = WarnRed, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text("连接没有成功", color = WarnRed, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
@@ -543,10 +531,10 @@ fun DoctorDialog(vm: MainViewModel, onClose: () -> Unit) {
         ) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Build, null, tint = Amber, modifier = Modifier.size(20.dp))
+                    Icon(AppIcons.Build, null, tint = Amber, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("连接医生", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Error, "关闭", tint = TextMuted, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = onClose) { Icon(AppIcons.Error, "关闭", tint = TextMuted, modifier = Modifier.size(18.dp)) }
                 }
                 Text("检查手机系统状态，不会修改任何设置；每一项后面直接给出该打开的开关。", color = TextMuted, fontSize = 12.sp, lineHeight = 17.sp)
                 Spacer(Modifier.height(8.dp))
@@ -569,7 +557,7 @@ fun DoctorDialog(vm: MainViewModel, onClose: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { vm.refreshDoctor() }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.Refresh, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("重新检查", fontSize = 12.sp)
                     }
@@ -581,7 +569,7 @@ fun DoctorDialog(vm: MainViewModel, onClose: () -> Unit) {
                         },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.ContentCopy, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("复制诊断", fontSize = 12.sp)
                     }
@@ -600,9 +588,9 @@ private fun DoctorCheckRow(check: DoctorCheck, context: Context) {
         CheckStatus.INFO -> InfoBlue
     }
     val icon = when (check.status) {
-        CheckStatus.OK -> Icons.Rounded.CheckCircle
-        CheckStatus.WARN -> Icons.Rounded.Warning
-        CheckStatus.INFO -> Icons.Rounded.Info
+        CheckStatus.OK -> AppIcons.CheckCircle
+        CheckStatus.WARN -> AppIcons.Warning
+        CheckStatus.INFO -> AppIcons.Info
     }
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
