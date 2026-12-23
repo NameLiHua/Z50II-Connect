@@ -297,6 +297,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // region locked mode
 
+    fun setLockedPageVisible(visible: Boolean) = graph.transfer.setLockedPageVisible(visible)
+
     fun startLockedScan(forceFullScan: Boolean = false) {
         graph.transfer.startLockedScan(forceFullScan)
         graph.transfer.requestServiceIfNeeded()

@@ -15,6 +15,7 @@ import com.z50iiconnect.app.data.SettingsStore
 import com.z50iiconnect.app.data.TaskStatus
 import com.z50iiconnect.app.data.ThumbCache
 import com.z50iiconnect.app.data.TransferTaskEntity
+import com.z50iiconnect.app.data.makeSkeleton
 import com.z50iiconnect.app.ptp.ConnectionManager
 import com.z50iiconnect.app.ptp.ConnectionState
 import com.z50iiconnect.app.ptp.PtpScheduler
@@ -133,6 +134,14 @@ class TransferManager(
     private val lockedIncludeVideos: Boolean
         get() = BuildConfig.STAGE == 25 || BuildConfig.STAGE == 3
 
+    @Volatile
+    private var lockedPageVisible: Boolean = false
+    private var lockedRotateCursor: Int = 0
+
+    fun setLockedPageVisible(visible: Boolean) {
+        lockedPageVisible = visible
+    }
+
     init {
         scope.launch {
             connection.state.collect { st ->
@@ -171,6 +180,19 @@ class TransferManager(
                     val handle = ev.params.firstOrNull()?.toInt() ?: return@collect
                     scheduleLockedHandleCheck(handle)
                 }
+            }
+        }
+        // Background refresh for the Locked page: cameras often do not push 0x4007 reliably, and
+        // newly shot handles do not exist in the local index until we notice them. Poll cheaply
+        // while the page is visible (or locked watch is on), checking only new handles plus a small
+        // rotating slice of existing rows, so the page updates without a full scan.
+        scope.launch {
+            while (isActive) {
+                delay(if (lockedPageVisible) 1_500L else 3_500L)
+                if (!lockedPageVisible && !settings.current.lockedWatchEnabled) continue
+                if (connection.state.value !is ConnectionState.Connected) continue
+                if (_runtime.value.running || _lockedState.value.scanning) continue
+                runCatching { scanMutex.withLock { pollLockedChanges() } }
             }
         }
     }
@@ -981,6 +1003,119 @@ class TransferManager(
         }
     }
 
+    private suspend fun refreshObjectInfoLocked(cameraKey: String, storageHint: Long?, handle: Int): CameraObjectEntity? {
+        val dao = db.objectDao()
+        val info = try {
+            scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectInfo(handle) }.await()
+        } catch (e: PtpException) {
+            if (e.code == Ptp.RESP_INVALID_OBJECT_HANDLE && storageHint != null) {
+                runCatching { dao.deleteHandles(cameraKey, storageHint, listOf(handle)) }
+            }
+            return null
+        }
+        val storageId = info.storageId.takeIf { it != 0L } ?: storageHint ?: return null
+        val ext = MediaKinds.extensionOf(info.filename, info.format)
+        val kind = MediaKinds.kindOf(ext, info.format)
+        val fp = LogicalFingerprint.of(info.filename, info.compressedSize)
+        val now = System.currentTimeMillis()
+        dao.insertSkeletons(listOf(makeSkeleton(cameraKey, storageId, handle, now)))
+        dao.updateInfo(
+            cameraKey, storageId, handle, info.filename, ext, info.format, kind.name,
+            info.compressedSize, info.imagePixWidth.toInt(), info.imagePixHeight.toInt(),
+            info.protectionStatus, PtpDatasets.parseCaptureTimeMs(info.captureDate),
+            info.captureDate, info.thumbCompressedSize, fp, now,
+        )
+        return dao.find(cameraKey, storageId, handle)
+    }
+
+    private suspend fun processProtectedLocked(cameraKey: String, updated: CameraObjectEntity) {
+        if (!updated.isProtected) return
+        val cardKey = updated.storageId.toString()
+        val stateRow = db.lockedDao().getState(cameraKey, cardKey)
+        val importOld = settings.current.importPreviouslyLocked
+        if (!importOld && stateRow?.initialized != true) {
+            // No baseline yet: never record a single object as the whole baseline.
+            log.i(TAG, "锁定监听发现保护对象但尚未建立基线，等待完整核对：${updated.filename}")
+            return
+        }
+        val baseline = db.lockedDao().getBaseline(cameraKey, cardKey).toSet()
+        val imported = db.ledgerDao().fingerprints(cameraKey).toSet()
+        val queued = db.transferDao().activeOrDoneFingerprints(cameraKey).toSet()
+        val plan = LockedPlanner.plan(
+            protectedObjects = listOf(updated.toMeta()),
+            existingBaseline = baseline,
+            baselineInitialized = stateRow?.initialized == true,
+            importPreviouslyLocked = importOld,
+            importedFingerprints = imported,
+            format = settings.current.transferFormat,
+            includeVideos = lockedIncludeVideos,
+            alreadyQueuedFingerprints = queued,
+        )
+        if (plan.baselineToRecord.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            db.lockedDao().insertBaseline(plan.baselineToRecord.map { LockedBaselineEntity(cameraKey, cardKey, it, now) })
+            db.lockedDao().putState(LockedCardStateEntity(cameraKey, cardKey, true, now))
+        }
+        if (plan.toTransfer.isNotEmpty()) {
+            val r = enqueue(listOf(updated), ObjectKeys.MODE_LOCKED)
+            if (r.added > 0) {
+                log.i(TAG, "锁定事件：${updated.filename} 新增锁定，已入队")
+                _lockedState.update { it.copy(lastResult = "发现新锁定内容：${updated.filename}，已加入传输队列。") }
+            }
+        }
+    }
+
+    /** Cheap incremental refresh used while the Locked page is open / watch is on. */
+    private suspend fun pollLockedChanges() {
+        val st = connection.state.value as? ConnectionState.Connected ?: return
+        val cameraKey = st.cameraKey
+        val dao = db.objectDao()
+
+        // 1) New / removed handles on each card (cheap: one GetObjectHandles per card).
+        for (card in st.cardIds) {
+            val handles = try {
+                scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectHandles(card, 0, 0) }.await()
+            } catch (e: PtpException) {
+                continue
+            }
+            val known = dao.getHandles(cameraKey, card).toHashSet()
+            val present = handles.toHashSet()
+            val removed = known.filter { it !in present }
+            if (removed.isNotEmpty()) {
+                removed.chunked(500).forEach { dao.deleteHandles(cameraKey, card, it) }
+            }
+            val fresh = present.filter { it !in known }.sorted()
+            for (handle in fresh) {
+                val updated = refreshObjectInfoLocked(cameraKey, card, handle) ?: continue
+                if (updated.isProtected) processProtectedLocked(cameraKey, updated)
+            }
+        }
+
+        // 2) While the page is visible, also re-check a small rotating slice of existing rows so
+        // locking an older photo in camera playback is picked up without a full scan.
+        if (!lockedPageVisible) return
+        val all = dao.getAll(cameraKey)
+        if (all.isEmpty()) return
+        val batch = minOf(12, all.size)
+        for (i in 0 until batch) {
+            val idx = (lockedRotateCursor + i) % all.size
+            val row = all[idx]
+            val wasProtected = row.isProtected
+            val updated = try {
+                refreshObjectInfoLocked(cameraKey, row.storageId, row.handle)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Link-level failure: next loop will retry after recovery.
+                return
+            } ?: continue
+            if (updated.isProtected && !wasProtected) {
+                processProtectedLocked(cameraKey, updated)
+            }
+        }
+        lockedRotateCursor = (lockedRotateCursor + batch) % all.size
+    }
+
     private suspend fun checkLockedHandle(handle: Int) {
         scanMutex.withLock {
             if (!settings.current.lockedWatchEnabled) return
@@ -988,63 +1123,28 @@ class TransferManager(
             val cameraKey = st.cameraKey
             val dao = db.objectDao()
             val rows = dao.findByHandle(cameraKey, handle)
-            if (rows.isEmpty()) return
-            for (row in rows) {
-                val info = try {
-                    scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectInfo(handle) }.await()
-                } catch (e: PtpException) {
-                    continue
-                } catch (e: Throwable) {
-                    if (connection.currentClient() != null) connection.recoverFromCommandFailure(e.message ?: "读取锁定状态失败")
-                    return
-                }
-                val ext = MediaKinds.extensionOf(info.filename, info.format)
-                val kind = MediaKinds.kindOf(ext, info.format)
-                val fp = LogicalFingerprint.of(info.filename, info.compressedSize)
-                dao.updateInfo(
-                    cameraKey, row.storageId, handle, info.filename, ext, info.format, kind.name,
-                    info.compressedSize, info.imagePixWidth.toInt(), info.imagePixHeight.toInt(),
-                    info.protectionStatus, PtpDatasets.parseCaptureTimeMs(info.captureDate),
-                    info.captureDate, info.thumbCompressedSize, fp, System.currentTimeMillis(),
-                )
-                val updated = dao.find(cameraKey, row.storageId, handle) ?: continue
-                if (!updated.isProtected) continue
-                val cardKey = row.storageId.toString()
-                val stateRow = db.lockedDao().getState(cameraKey, cardKey)
-                val importOld = settings.current.importPreviouslyLocked
-                if (!importOld && stateRow?.initialized != true) {
-                    // Switch OFF but no baseline yet: baseline must cover every currently protected item,
-                    // so trigger a full verification scan instead of recording just one fingerprint.
-                    log.i(TAG, "锁定监听收到保护事件但尚未建立基线，转为完整锁定扫描")
-                    startLockedScan(forceFullScan = true)
-                    return
-                }
-                val baseline = db.lockedDao().getBaseline(cameraKey, cardKey).toSet()
-                val imported = db.ledgerDao().fingerprints(cameraKey).toSet()
-                val queued = db.transferDao().activeOrDoneFingerprints(cameraKey).toSet()
-                val plan = LockedPlanner.plan(
-                    protectedObjects = listOf(updated.toMeta()),
-                    existingBaseline = baseline,
-                    baselineInitialized = stateRow?.initialized == true,
-                    importPreviouslyLocked = importOld,
-                    importedFingerprints = imported,
-                    format = settings.current.transferFormat,
-                    includeVideos = lockedIncludeVideos,
-                    alreadyQueuedFingerprints = queued,
-                )
-                if (plan.baselineToRecord.isNotEmpty()) {
-                    val now = System.currentTimeMillis()
-                    db.lockedDao().insertBaseline(plan.baselineToRecord.map { LockedBaselineEntity(cameraKey, cardKey, it, now) })
-                    db.lockedDao().putState(LockedCardStateEntity(cameraKey, cardKey, true, now))
-                }
-                if (plan.toTransfer.isNotEmpty()) {
-                    val r = enqueue(listOf(updated), ObjectKeys.MODE_LOCKED)
-                    if (r.added > 0) {
-                        log.i(TAG, "锁定事件：${updated.filename} 新增锁定，已入队")
-                        _lockedState.update { it.copy(lastResult = "监听发现新锁定内容：${updated.filename}，已加入传输队列。") }
-                    }
-                }
+            val hint = rows.firstOrNull()?.storageId ?: st.cardIds.firstOrNull()
+            val wasProtected = rows.any { it.isProtected }
+            val updated = try {
+                refreshObjectInfoLocked(cameraKey, hint, handle)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (connection.currentClient() != null) connection.recoverFromCommandFailure(e.message ?: "读取锁定状态失败")
+                return
+            } ?: return
+            if (!updated.isProtected) return
+            val cardKey = updated.storageId.toString()
+            val stateRow = db.lockedDao().getState(cameraKey, cardKey)
+            val importOld = settings.current.importPreviouslyLocked
+            if (!importOld && stateRow?.initialized != true) {
+                // Switch OFF but no baseline yet: baseline must cover every currently protected item,
+                // so trigger a full verification scan instead of recording just one fingerprint.
+                log.i(TAG, "锁定监听收到保护事件但尚未建立基线，转为完整锁定扫描")
+                startLockedScan(forceFullScan = true)
+                return
             }
+            if (!wasProtected || rows.isEmpty()) processProtectedLocked(cameraKey, updated)
         }
     }
 
