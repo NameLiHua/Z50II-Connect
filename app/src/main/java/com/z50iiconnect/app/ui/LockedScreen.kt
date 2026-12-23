@@ -129,7 +129,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             Icon(AppIcons.Lock, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(if (locked.scanning) "扫描中…" else "扫描并传输锁定内容", fontSize = 13.sp)
+                        Text(if (locked.scanning) "处理中…" else "下载锁定内容", fontSize = 13.sp)
                     }
                 }
                 if (failedLocked.isNotEmpty()) {
@@ -227,7 +227,19 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             label = "锁定内容传完后删相机原片",
                             onCheckedChange = { vm.setDeleteAfterLocked(it) },
                         )
-                        Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { vm.startLockedScan(forceFullScan = true) },
+                            enabled = connected && !locked.scanning,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) { Text("重新核对相机", fontSize = 12.sp) }
+                        Spacer(Modifier.width(6.dp))
                         OutlinedButton(
                             onClick = { confirmReset = true },
                             enabled = !locked.scanning,
@@ -245,7 +257,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 EmptyState(
                     icon = AppIcons.Lock,
                     title = "还没有发现锁定内容",
-                    body = "连接相机后点“扫描并传输锁定内容”。",
+                    body = "连接相机后点“下载锁定内容”。",
                 )
             }
         } else {
@@ -263,7 +275,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Text(
                     "重置不会立刻下载或删除任何内容，已导入记录会保留。\n\n" +
                         "重置后，下次扫描会把相机里当前锁定的内容重新记为“不导入”；之后只有新锁定的内容才会自动传输。\n\n" +
-                        "如果你想把以前锁定的旧照片或视频也传回来，不要重置，请打开“导入之前锁定的照片和视频”再扫描。",
+                        "如果你想把以前锁定的旧照片或视频也传回来，不要重置，请打开“导入之前锁定的照片和视频”再点“重新核对相机”。",
                 )
             },
             confirmButton = {

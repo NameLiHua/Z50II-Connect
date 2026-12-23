@@ -42,6 +42,9 @@ interface CameraObjectDao {
     @Query("SELECT handle FROM camera_objects WHERE cameraKey = :cameraKey AND storageId = :storageId")
     suspend fun getHandles(cameraKey: String, storageId: Long): List<Int>
 
+    @Query("SELECT COUNT(*) FROM camera_objects WHERE cameraKey = :cameraKey AND infoLoaded = 1")
+    suspend fun countLoaded(cameraKey: String): Int
+
     @Query("SELECT storageId, handle FROM camera_objects WHERE cameraKey = :cameraKey AND infoLoaded = 0 ORDER BY handle DESC")
     suspend fun getUnloadedRefs(cameraKey: String): List<HandleRef>
 

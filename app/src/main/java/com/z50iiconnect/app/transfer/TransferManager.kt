@@ -158,7 +158,7 @@ class TransferManager(
                                 settings.current.lockedWatchEnabled &&
                                 !_lockedState.value.scanning
                             ) {
-                                startLockedScan()
+                                startLockedScan(forceFullScan = true)
                             }
                         }
                     }
@@ -779,9 +779,82 @@ class TransferManager(
 
     // region Locked-content mode
 
-    fun startLockedScan() {
+    fun startLockedScan(forceFullScan: Boolean = false) {
         if (_lockedState.value.scanning) return
-        scope.launch { scanMutex.withLock { scanLocked() } }
+        scope.launch { scanMutex.withLock { scanLocked(forceFullScan) } }
+    }
+
+    private data class LockedEnqueueSummary(
+        val protectedTotal: Int,
+        val added: Int,
+        val skippedQueue: Int,
+        val skippedBaseline: Int,
+        val skippedImported: Int,
+        val skippedFormat: Int,
+        val baselineRecorded: Int,
+    )
+
+    private suspend fun planAndEnqueueLocked(
+        st: ConnectionState.Connected,
+        cameraKey: String,
+        protectedRows: List<CameraObjectEntity>,
+    ): LockedEnqueueSummary {
+        val imported = db.ledgerDao().fingerprints(cameraKey).toSet()
+        val queued = db.transferDao().activeOrDoneFingerprints(cameraKey).toMutableSet()
+        val settingsNow = settings.current
+        val now = System.currentTimeMillis()
+        val rowByKey = protectedRows.associateBy { it.storageId to it.handle }
+        val toEnqueue = ArrayList<CameraObjectEntity>()
+        var protectedTotal = 0
+        var skippedBaseline = 0
+        var skippedImported = 0
+        var skippedFormat = 0
+        var baselineRecorded = 0
+        for (card in st.cardIds) {
+            val cardKey = card.toString()
+            val cardProtected = protectedRows.filter { it.storageId == card }
+            protectedTotal += cardProtected.size
+            val stateRow = db.lockedDao().getState(cameraKey, cardKey)
+            val baseline = db.lockedDao().getBaseline(cameraKey, cardKey).toSet()
+            val plan: LockedPlan = LockedPlanner.plan(
+                protectedObjects = cardProtected.map { it.toMeta() },
+                existingBaseline = baseline,
+                baselineInitialized = stateRow?.initialized == true,
+                importPreviouslyLocked = settingsNow.importPreviouslyLocked,
+                importedFingerprints = imported,
+                format = settingsNow.transferFormat,
+                includeVideos = lockedIncludeVideos,
+                alreadyQueuedFingerprints = queued,
+            )
+            if (plan.baselineToRecord.isNotEmpty()) {
+                db.lockedDao().insertBaseline(plan.baselineToRecord.map { LockedBaselineEntity(cameraKey, cardKey, it, now) })
+                db.lockedDao().putState(LockedCardStateEntity(cameraKey, cardKey, true, now))
+                baselineRecorded += plan.baselineToRecord.size
+            }
+            skippedBaseline += plan.skippedByBaseline
+            skippedImported += plan.skippedImported
+            skippedFormat += plan.skippedByFormat
+            for (meta in plan.toTransfer) {
+                val row = rowByKey[meta.storageId to meta.handle]
+                if (row != null && queued.add(meta.fingerprint)) toEnqueue += row
+            }
+        }
+        var added = 0
+        var skippedQueue = 0
+        if (toEnqueue.isNotEmpty()) {
+            val r = enqueue(toEnqueue, ObjectKeys.MODE_LOCKED)
+            added = r.added
+            skippedQueue = r.skipped
+        }
+        return LockedEnqueueSummary(
+            protectedTotal = protectedTotal,
+            added = added,
+            skippedQueue = skippedQueue,
+            skippedBaseline = skippedBaseline,
+            skippedImported = skippedImported,
+            skippedFormat = skippedFormat,
+            baselineRecorded = baselineRecorded,
+        )
     }
 
     fun resetLockedBaseline() {
@@ -790,22 +863,48 @@ class TransferManager(
             db.lockedDao().clearBaseline(cameraKey)
             db.lockedDao().clearStates(cameraKey)
             _lockedState.update {
-                it.copy(lastResult = "已重置锁定基线。下次在“导入之前锁定的图片”关闭时扫描，会把当时所有锁定项记为基线，不导入它们。", error = null)
+                it.copy(lastResult = "已重置锁定基线。下次“重新核对相机”会把当时所有锁定项记为基线，不导入它们。", error = null)
             }
             log.i(TAG, "用户重置锁定基线 camera=$cameraKey")
         }
     }
 
-    private suspend fun scanLocked() {
+    private suspend fun scanLocked(forceFullScan: Boolean) {
         val st = connection.state.value as? ConnectionState.Connected
         if (st == null) {
-            _lockedState.value = LockedScanState(error = "请先连接相机，再扫描锁定内容。")
+            _lockedState.value = LockedScanState(error = "请先连接相机，再下载锁定内容。")
             return
         }
         val cameraKey = st.cameraKey
         val dao = db.objectDao()
-        _lockedState.value = LockedScanState(scanning = true, phase = "正在读取存储卡句柄…")
         try {
+            val states = db.lockedDao().getStates(cameraKey).associateBy { it.cardKey }
+            val settingsNow = settings.current
+            // With "import previously locked" ON the baseline is irrelevant; otherwise every card
+            // needs its baseline initialized before the cached index can be trusted as ready.
+            val baselineReady = st.cardIds.isNotEmpty() && (
+                settingsNow.importPreviouslyLocked ||
+                    st.cardIds.all { states[it.toString()]?.initialized == true }
+                )
+            val cacheReady = baselineReady && dao.countLoaded(cameraKey) > 0
+
+            // Fast path: baseline already initialized and the local index is loaded. Enqueue protected
+            // rows straight from Room without another full GetObjectHandles/GetObjectInfo pass.
+            if (!forceFullScan && cacheReady) {
+                _lockedState.value = LockedScanState(scanning = true, phase = "正在加入锁定内容…")
+                val r = planAndEnqueueLocked(st, cameraKey, dao.getProtected(cameraKey))
+                val text = when {
+                    r.baselineRecorded > 0 && r.added == 0 -> "已记录锁定基线，本次不导入旧锁定内容。"
+                    r.added > 0 -> "已加入队列 ${r.added} 项"
+                    r.protectedTotal == 0 -> "相机里没有锁定内容"
+                    else -> "没有新的待下载锁定内容"
+                }
+                _lockedState.value = LockedScanState(scanning = false, phase = "完成", lastResult = text, error = null)
+                log.i(TAG, "锁定快速入队 protected=${r.protectedTotal} enqueued=${r.added} (未全盘扫描)")
+                return
+            }
+
+            _lockedState.value = LockedScanState(scanning = true, phase = "正在读取存储卡句柄…")
             val refs = ArrayList<Pair<Long, Int>>()
             for (card in st.cardIds) {
                 val handles = scheduler.submit(PtpScheduler.PRIORITY_PROTECTION) { c -> c.getObjectHandles(card, 0, 0) }.await()
@@ -848,63 +947,19 @@ class TransferManager(
                     _lockedState.value = LockedScanState(scanning = true, scanned = scanned, total = total, phase = "正在核对锁定状态 $scanned/$total")
                 }
             }
-            val protectedRows = dao.getProtected(cameraKey)
-            val allRows = dao.getAll(cameraKey).associateBy { it.storageId to it.handle }
-            val imported = db.ledgerDao().fingerprints(cameraKey).toSet()
-            val queued = db.transferDao().activeOrDoneFingerprints(cameraKey).toMutableSet()
-            val settingsNow = settings.current
-            val now = System.currentTimeMillis()
-            val toEnqueue = ArrayList<CameraObjectEntity>()
-            var protectedTotal = 0
-            var skippedBaseline = 0
-            var skippedImported = 0
-            var skippedFormat = 0
-            var baselineRecorded = 0
-            for (card in st.cardIds) {
-                val cardKey = card.toString()
-                val cardProtected = protectedRows.filter { it.storageId == card }
-                protectedTotal += cardProtected.size
-                val stateRow = db.lockedDao().getState(cameraKey, cardKey)
-                val baseline = db.lockedDao().getBaseline(cameraKey, cardKey).toSet()
-                val plan: LockedPlan = LockedPlanner.plan(
-                    protectedObjects = cardProtected.map { it.toMeta() },
-                    existingBaseline = baseline,
-                    baselineInitialized = stateRow?.initialized == true,
-                    importPreviouslyLocked = settingsNow.importPreviouslyLocked,
-                    importedFingerprints = imported,
-                    format = settingsNow.transferFormat,
-                    includeVideos = lockedIncludeVideos,
-                    alreadyQueuedFingerprints = queued,
-                )
-                if (plan.baselineToRecord.isNotEmpty()) {
-                    db.lockedDao().insertBaseline(plan.baselineToRecord.map { LockedBaselineEntity(cameraKey, cardKey, it, now) })
-                    db.lockedDao().putState(LockedCardStateEntity(cameraKey, cardKey, true, now))
-                    baselineRecorded += plan.baselineToRecord.size
-                }
-                skippedBaseline += plan.skippedByBaseline
-                skippedImported += plan.skippedImported
-                skippedFormat += plan.skippedByFormat
-                for (meta in plan.toTransfer) {
-                    val row = allRows[meta.storageId to meta.handle]
-                    if (row != null && queued.add(meta.fingerprint)) toEnqueue += row
-                }
-            }
-            var added = 0
-            var skippedQueue = 0
-            if (toEnqueue.isNotEmpty()) {
-                val r = enqueue(toEnqueue, ObjectKeys.MODE_LOCKED)
-                added = r.added
-                skippedQueue = r.skipped
-            }
+            val r = planAndEnqueueLocked(st, cameraKey, dao.getProtected(cameraKey))
             settings.setLockedWatchEnabled(true)
-            val text = if (baselineRecorded > 0 && added == 0) {
-                "本次核对 $scanned 项，其中锁定 $protectedTotal 项。已把当前锁定内容记为基线，本次不导入旧锁定内容。之后新锁定且未导入的内容会自动入队。"
+            val text = if (r.baselineRecorded > 0 && r.added == 0) {
+                "本次核对 $scanned 项，其中锁定 ${r.protectedTotal} 项。已把当前锁定内容记为基线，本次不导入旧锁定内容。之后新锁定且未导入的内容会自动入队。"
             } else {
-                "锁定扫描完成：核对 $scanned 张，锁定 $protectedTotal 张，新入队 $added 张；跳过：基线内 $skippedBaseline、已导入/已在队列 $skippedImported、格式不符 $skippedFormat" +
-                    (if (skippedQueue > 0) "、入队时跳过 $skippedQueue" else "") + "。"
+                "锁定扫描完成：核对 $scanned 项，锁定 ${r.protectedTotal} 项，新入队 ${r.added} 项" +
+                    (if (r.skippedBaseline > 0) "，基线内 ${r.skippedBaseline}" else "") +
+                    (if (r.skippedImported > 0) "，已导入/队列 ${r.skippedImported}" else "") +
+                    (if (r.skippedFormat > 0) "，格式不符 ${r.skippedFormat}" else "") +
+                    (if (r.skippedQueue > 0) "，入队跳过 ${r.skippedQueue}" else "") + "。"
             }
             _lockedState.value = LockedScanState(scanning = false, scanned = scanned, total = total, phase = "完成", lastResult = text, error = null)
-            log.i(TAG, "锁定扫描完成 scanned=$scanned protected=$protectedTotal enqueued=$added baselineRecorded=$baselineRecorded invalid=$invalid")
+            log.i(TAG, "锁定扫描完成 scanned=$scanned protected=${r.protectedTotal} enqueued=${r.added} baselineRecorded=${r.baselineRecorded} invalid=$invalid")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -961,7 +1016,7 @@ class TransferManager(
                     // Switch OFF but no baseline yet: baseline must cover every currently protected item,
                     // so trigger a full verification scan instead of recording just one fingerprint.
                     log.i(TAG, "锁定监听收到保护事件但尚未建立基线，转为完整锁定扫描")
-                    startLockedScan()
+                    startLockedScan(forceFullScan = true)
                     return
                 }
                 val baseline = db.lockedDao().getBaseline(cameraKey, cardKey).toSet()

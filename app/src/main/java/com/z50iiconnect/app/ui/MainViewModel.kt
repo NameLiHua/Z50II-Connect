@@ -297,11 +297,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // region locked mode
 
-    fun startLockedScan() {
-        if (graph.settings.current.lockedWatchEnabled) {
-            // scan itself enables watch; nothing to pre-set
-        }
-        graph.transfer.startLockedScan()
+    fun startLockedScan(forceFullScan: Boolean = false) {
+        graph.transfer.startLockedScan(forceFullScan)
         graph.transfer.requestServiceIfNeeded()
     }
 

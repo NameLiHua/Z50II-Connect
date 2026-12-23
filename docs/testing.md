@@ -241,3 +241,10 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - 构建：`:app:assembleDebug -Pstage=3` 与 `:app:assembleRelease -Pstage=3` 均 `BUILD SUCCESSFUL`；release 产物 3,365,235 bytes，SHA-256 前 12 位 `202201895553`，versionCode 4 / 1.0.0-v3，已覆盖复制到 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
 - 已编译验证：双维度筛选（类型 × 状态）、预览视频下载/播放分支、锁定页视频角标/播放、删除旧 VideoScreen 后无残留引用。
 - 待真机验证：浏览页照片+视频混排与组合筛选、多选混选下载、视频封面/时长/系统播放、锁定页扫描锁定视频并下载/删除/播放、旧队列 `MODE_VIDEO` 任务兼容。
+
+## 2026-12-23 锁定内容下载免全盘扫描记录
+
+- `startLockedScan(forceFullScan=false)` 在基线已建立且本地索引已加载时走缓存快速入队；仅首次/重新核对/重连补扫走完整核对。
+- 锁定页新增“重新核对相机”；主按钮文案改为“下载锁定内容”。
+- `:ptp-core:test` 通过，`:app:assembleRelease -Pstage=3` 通过；APK 大小与 SHA 见交付记录。
+- 待真机验证：首次扫描后再次点“下载锁定内容”应秒入队且无“正在核对锁定状态 n/N”；锁定新内容由监听自动入队；“重新核对相机”能发现离线期间新锁定的内容。
