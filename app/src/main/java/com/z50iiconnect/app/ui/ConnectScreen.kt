@@ -195,8 +195,8 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     if (showSteps) {
                         Spacer(Modifier.height(4.dp))
                         BulletHint("1", "手机打开「个人热点」（建议 5GHz，密码至少 8 位）。")
-                        BulletHint("2", "相机：网络菜单 → 连接到智能设备 → Wi‑Fi 连接，连接手机热点并输入热点名和密码。相机只显示自己的 Wi-Fi 时改用右侧方式。")
-                        BulletHint("3", "相机停留在 Wi‑Fi 连接界面，回到这里点扫描。")
+                        BulletHint("2", "相机：网络菜单 → 连接至智能设备 → Wi‑Fi 连接（STA mode）→ 创建配置文件，选择手机热点并输入密码。")
+                        BulletHint("3", "相机停留在「连接向导（正在将智能设备与照相机配对…）」页面，回到这里点扫描；配对会由 App 自动完成。")
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,7 +277,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     }
                     if (showSteps) {
                         Spacer(Modifier.height(4.dp))
-                        BulletHint("1", "相机：网络菜单 → 连接到智能设备 → Wi-Fi 连接（相机热点模式），记下屏幕上的 Wi-Fi 名称和密码。")
+                        BulletHint("1", "相机：网络菜单 → 连接至智能设备 → Wi-Fi 连接（相机热点模式），记下屏幕上的 Wi-Fi 名称和密码。")
                         BulletHint("2", "点“扫描相机 Wi-Fi”或手动输入名称，密码填相机屏幕显示的 8 位密码。")
                         BulletHint("3", "点“加入并连接”；系统提示“此 WLAN 无法访问互联网”时保持连接。")
                     }

@@ -293,3 +293,7 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - `:ptp-core:test :app:assembleRelease -Pstage=3` 通过；release 3,381,747 bytes，SHA-256 前 12 位 `9367B6444B8E`，已覆盖 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
 - 已编译验证：浅色强调色与 onPrimary、设置页主题按钮文案、预览 Dialog 安全区与底部面板边距。
 - 待真机验证：白色主题下各页主按钮/图标/筛选标签为亮琥珀色；设置页“白色/深色”按钮高度正常；浏览预览与锁定预览底部“尚未导入/已导入/下载/播放”面板完整显示且留有富余空间。
+
+## 2026-12-23 连接页 STA 步骤文案记录
+
+- 仅修改连接页操作步骤文案，补齐 Z50II 相机端 STA mode 创建配置文件的路径与配对向导停留提示；待真机按新步骤走一遍确认文案与相机屏幕一致。
