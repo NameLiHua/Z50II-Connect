@@ -139,7 +139,19 @@ class TransferManager(
     private var lockedRotateCursor: Int = 0
 
     fun setLockedPageVisible(visible: Boolean) {
+        val becameVisible = visible && !lockedPageVisible
         lockedPageVisible = visible
+        if (becameVisible) {
+            // Opening the page should not wait for the next poll tick: check new handles and the
+            // newest cached rows immediately, because photos shot a moment ago are often locked
+            // in-camera after they were first cached as unprotected.
+            lockedRotateCursor = 0
+            scope.launch {
+                if (connection.state.value !is ConnectionState.Connected) return@launch
+                if (_runtime.value.running || _lockedState.value.scanning) return@launch
+                runCatching { scanMutex.withLock { pollLockedChanges() } }
+            }
+        }
     }
 
     init {
@@ -913,7 +925,11 @@ class TransferManager(
             // Fast path: baseline already initialized and the local index is loaded. Enqueue protected
             // rows straight from Room without another full GetObjectHandles/GetObjectInfo pass.
             if (!forceFullScan && cacheReady) {
-                _lockedState.value = LockedScanState(scanning = true, phase = "正在加入锁定内容…")
+                _lockedState.value = LockedScanState(scanning = true, phase = "正在核对最近锁定…")
+                // The cache may still say "unprotected" for photos that were just shot and then
+                // locked in-camera. Re-check a bounded slice of the newest unprotected rows so
+                // those locks are picked up without going back to a full card scan.
+                refreshRecentProtection(cameraKey, enqueueNew = false)
                 val r = planAndEnqueueLocked(st, cameraKey, dao.getProtected(cameraKey))
                 val text = when {
                     r.baselineRecorded > 0 && r.added == 0 -> "已记录锁定基线，本次不导入旧锁定内容。"
@@ -1026,6 +1042,35 @@ class TransferManager(
             info.captureDate, info.thumbCompressedSize, fp, now,
         )
         return dao.find(cameraKey, storageId, handle)
+    }
+
+    /**
+     * Refresh protection for the newest cached rows that are still marked unprotected.
+     * Bounded by [limit] so tapping "下载" stays fast while still catching freshly shot + locked items.
+     */
+    private suspend fun refreshRecentProtection(cameraKey: String, enqueueNew: Boolean, limit: Int = RECENT_RECHECK_LIMIT): Int {
+        val dao = db.objectDao()
+        val candidates = dao.getAll(cameraKey)
+            .asSequence()
+            .filter { !it.isProtected }
+            .take(limit)
+            .toList()
+        var changed = 0
+        for (row in candidates) {
+            val updated = try {
+                refreshObjectInfoLocked(cameraKey, row.storageId, row.handle)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                log.w(TAG, "核对最近锁定状态中断：${e.message}")
+                break
+            } ?: continue
+            if (updated.isProtected && !row.isProtected) {
+                changed++
+                if (enqueueNew) processProtectedLocked(cameraKey, updated)
+            }
+        }
+        return changed
     }
 
     private suspend fun processProtectedLocked(cameraKey: String, updated: CameraObjectEntity) {
@@ -1153,5 +1198,6 @@ class TransferManager(
     companion object {
         private const val TAG = "Transfer"
         private const val MAX_BUSY_DELETE_ROUNDS = 5
+        private const val RECENT_RECHECK_LIMIT = 32
     }
 }

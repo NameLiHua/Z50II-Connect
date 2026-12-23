@@ -260,3 +260,10 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - 单元测试与 `:app:assembleRelease -Pstage=3` 通过；release 3,365,235 bytes，SHA-256 前 12 位 `2283A16FD631`，已覆盖 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
 - 已编译验证：`LiveCaptureEngine` 视频入队与删除开关沿用 `MODE_LIVE`；浏览页单排筛选与默认选择圈；`InfoButton` 与各页精简文案。
 - 待真机验证：即拍即传拍视频自动传并删原片；浏览页缩略图始终显示选择圈、预览内勾选、多选混选下载；单排筛选横向滑动与多选组合（如 视频+已锁定、RAW+视频+未锁定）；各页 `i` 说明弹窗与按钮文案。
+
+## 2026-12-23 锁定内容缓存陈旧修复记录
+
+- 场景：浏览页已看到新拍照片（缓存为未锁定），在相机上锁定后进入锁定页，点“下载”应能立即识别并入队。
+- 打开锁定页即触发一次增量刷新；点“下载”快速入队前刷新最新 32 条未锁定缓存项的保护位。
+- 单元测试与 `:app:assembleRelease -Pstage=3` 通过；release 3,381,619 bytes，SHA-256 前 12 位 `1F774E10D12A`。
+- 待真机验证：新拍两张→浏览页出现→相机上锁定→锁定页出现并点“下载”可入队；导入旧锁定关闭/开启两种基线模式下均生效。
