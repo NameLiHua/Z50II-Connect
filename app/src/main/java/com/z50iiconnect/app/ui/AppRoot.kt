@@ -83,13 +83,12 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     BROWSE("浏览", AppIcons.PhotoLibrary),
     LOCKED("锁定", AppIcons.Lock),
     LIVE("即拍", AppIcons.Bolt),
-    VIDEO("视频", AppIcons.VideoLibrary),
     SETTINGS("设置", AppIcons.Settings),
 }
 
 fun tabsForStage(stage: Int): List<AppTab> = when {
-    stage >= 3 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.LIVE, AppTab.VIDEO, AppTab.SETTINGS)
-    stage >= 25 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.VIDEO, AppTab.SETTINGS)
+    stage >= 3 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.LIVE, AppTab.SETTINGS)
+    stage >= 25 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.SETTINGS)
     stage >= 2 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.SETTINGS)
     else -> listOf(AppTab.BROWSE, AppTab.SETTINGS)
 }
@@ -217,7 +216,6 @@ fun AppRoot(vm: MainViewModel) {
                     AppTab.BROWSE -> LibraryScreen(vm)
                     AppTab.LOCKED -> LockedScreen(vm)
                     AppTab.LIVE -> LiveScreen(vm)
-                    AppTab.VIDEO -> VideoScreen(vm)
                     AppTab.SETTINGS -> SettingsScreen(vm)
                 }
             }
@@ -377,7 +375,7 @@ private fun QueueSheet(vm: MainViewModel, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             if (tasks.isEmpty()) {
-                Text("还没有传输任务。在“浏览”页选择照片、在“锁定”页扫描锁定照片，或在“即拍”页开启即拍即传。", color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("还没有传输任务。在“浏览”页选择照片或视频、在“锁定”页扫描锁定内容，或在“即拍”页开启即拍即传。", color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(tasks, key = { it.id }) { task ->
@@ -397,7 +395,7 @@ private fun QueueTaskRow(task: TransferTaskEntity, vm: MainViewModel) {
                 Column(Modifier.weight(1f)) {
                     Text(task.filename, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${task.ext.uppercase()} · ${formatBytes(task.totalBytes)} · ${when (task.mode) { "LIVE" -> "即拍即传"; "LOCKED" -> "锁定"; "VIDEO" -> "视频下载"; else -> "浏览下载" }}",
+                        "${task.ext.uppercase()} · ${formatBytes(task.totalBytes)} · ${queueModeLabel(task)}",
                         color = TextMuted,
                         fontSize = 10.sp,
                     )
@@ -460,3 +458,12 @@ private fun QueueTaskRow(task: TransferTaskEntity, vm: MainViewModel) {
         }
     }
 }
+
+internal fun queueModeLabel(task: TransferTaskEntity): String =
+    if (task.kind.equals("VIDEO", ignoreCase = true) && task.mode != "LIVE") "视频下载"
+    else when (task.mode) {
+        "LIVE" -> "即拍即传"
+        "LOCKED" -> "锁定"
+        "VIDEO" -> "视频下载"
+        else -> "浏览下载"
+    }

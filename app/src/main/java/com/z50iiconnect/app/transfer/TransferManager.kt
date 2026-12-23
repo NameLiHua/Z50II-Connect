@@ -839,7 +839,7 @@ class TransferManager(
                     if (e !is PtpException && connection.currentClient() != null) connection.recoverFromCommandFailure(e.message ?: "扫描中断")
                     _lockedState.value = LockedScanState(
                         scanning = false, scanned = scanned, total = total,
-                        error = "扫描被连接中断打断（$scanned/$total）。相机重连后请再次点击“扫描并处理锁定照片”。",
+                        error = "扫描被连接中断打断（$scanned/$total）。相机重连后请再次点击“扫描并传输锁定内容”。",
                     )
                     return
                 }
@@ -898,7 +898,7 @@ class TransferManager(
             }
             settings.setLockedWatchEnabled(true)
             val text = if (baselineRecorded > 0 && added == 0) {
-                "本次核对 $scanned 张，其中锁定 $protectedTotal 张。已把当前锁定内容记为基线，本次不导入旧锁定照片。之后新锁定且未导入的照片会自动入队。"
+                "本次核对 $scanned 项，其中锁定 $protectedTotal 项。已把当前锁定内容记为基线，本次不导入旧锁定内容。之后新锁定且未导入的内容会自动入队。"
             } else {
                 "锁定扫描完成：核对 $scanned 张，锁定 $protectedTotal 张，新入队 $added 张；跳过：基线内 $skippedBaseline、已导入/已在队列 $skippedImported、格式不符 $skippedFormat" +
                     (if (skippedQueue > 0) "、入队时跳过 $skippedQueue" else "") + "。"
@@ -986,7 +986,7 @@ class TransferManager(
                     val r = enqueue(listOf(updated), ObjectKeys.MODE_LOCKED)
                     if (r.added > 0) {
                         log.i(TAG, "锁定事件：${updated.filename} 新增锁定，已入队")
-                        _lockedState.update { it.copy(lastResult = "监听发现新锁定照片：${updated.filename}，已加入传输队列。") }
+                        _lockedState.update { it.copy(lastResult = "监听发现新锁定内容：${updated.filename}，已加入传输队列。") }
                     }
                 }
             }

@@ -235,3 +235,9 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - 单元测试新增 `NefEmbeddedJpegTest`（3 个用例：IFD 链取最大内嵌 JPEG、无 JPEG 返回 null、SubIFD 提取），合计 22/22 通过（PtpIpClientTest 10、PtpProtocolTest 3、TransferLogicTest 6、NefEmbeddedJpegTest 3）。
 - `:app:compileDebugKotlin -Pstage=3` 与 `:app:assembleDebug -Pstage=3` 通过；APK 61,602,627 bytes，SHA-256 前 12 位 `D15937F29B22`，debug 签名校验通过，versionCode 4 / 1.0.0-v3。
 - 待真机验证：预览底部按钮/文字是否完整可见、多选预览勾选、暂停/继续断点续传、速度/ETA 显示、日期分组与新筛选、RAW 离线预览、视频时长/系统播放、锁定页折叠与重连补扫。
+## 2026-12-23 照片与视频合并记录
+
+- 单元测试：`gradle :ptp-core:test --rerun-tasks` 通过，22/22（更新 `TransferLogicTest` 锁定视频与格式过滤用例：`includeVideos=true` 时 `TransferFormat.JPEG` 仍纳入 MOV、仅跳过 NEF）。
+- 构建：`:app:assembleDebug -Pstage=3` 与 `:app:assembleRelease -Pstage=3` 均 `BUILD SUCCESSFUL`；release 产物 3,365,235 bytes，SHA-256 前 12 位 `202201895553`，versionCode 4 / 1.0.0-v3，已覆盖复制到 `deliverables/apk/z50ii-connect-1.0.0-v3-release.apk`。
+- 已编译验证：双维度筛选（类型 × 状态）、预览视频下载/播放分支、锁定页视频角标/播放、删除旧 VideoScreen 后无残留引用。
+- 待真机验证：浏览页照片+视频混排与组合筛选、多选混选下载、视频封面/时长/系统播放、锁定页扫描锁定视频并下载/删除/播放、旧队列 `MODE_VIDEO` 任务兼容。

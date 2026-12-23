@@ -219,6 +219,7 @@ fun DeleteAfterTransferChip(
     checked: Boolean,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    label: String = "传完删除相机原片",
     onCheckedChange: (Boolean) -> Unit,
 ) {
     var ask by remember { mutableStateOf(false) }
@@ -242,7 +243,7 @@ fun DeleteAfterTransferChip(
         ) {
             Icon(AppIcons.Delete, null, modifier = Modifier.size(14.dp))
             Text(
-                if (checked) "已开启：传完删除相机原片" else "传完删除相机原片",
+                if (checked) "已开启：$label" else label,
                 fontSize = 12.sp,
                 fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
             )

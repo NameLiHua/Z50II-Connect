@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,8 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val connected = conn is ConnectionState.Connected
     val importedCount = protectedObjects.count { it.imported }
     val pendingCount = protectedObjects.count { !it.imported }
+    val photoCount = protectedObjects.count { !it.isVideo }
+    val videoCount = protectedObjects.count { it.isVideo }
     val failedLocked = tasks.filter { it.mode == ObjectKeys.MODE_LOCKED && it.status == TaskStatus.FAILED }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -83,7 +87,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text("锁定照片", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("锁定内容", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
 
         // Compact summary + primary action; detailed knobs live in the collapsible settings card.
@@ -92,7 +96,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "锁定 ${protectedObjects.size} · 待处理 $pendingCount · 已导入 $importedCount",
+                            "锁定 ${protectedObjects.size} 项（照片 $photoCount · 视频 $videoCount）· 待处理 $pendingCount · 已导入 $importedCount",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                         )
@@ -125,7 +129,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             Icon(AppIcons.Lock, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(if (locked.scanning) "扫描中…" else "扫描并传输锁定照片", fontSize = 13.sp)
+                        Text(if (locked.scanning) "扫描中…" else "扫描并传输锁定内容", fontSize = 13.sp)
                     }
                 }
                 if (failedLocked.isNotEmpty()) {
@@ -187,10 +191,10 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("导入之前锁定的图片", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text("导入之前锁定的照片和视频", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             Text(
-                                if (settings.importPreviouslyLocked) "开启：所有未导入的锁定照片都会传"
-                                else "关闭：只传之后新锁定的照片",
+                                if (settings.importPreviouslyLocked) "开启：所有未导入的锁定照片和视频都会传"
+                                else "关闭：只传之后新锁定的照片和视频",
                                 color = if (settings.importPreviouslyLocked) Amber else TextMuted,
                                 fontSize = 11.sp,
                             )
@@ -202,13 +206,13 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         )
                     }
                     if (baselineCount > 0) {
-                        Text("已记录 $baselineCount 张当前锁定照片为不导入", color = TextMuted, fontSize = 11.sp)
+                        Text("已记录 $baselineCount 项当前锁定内容为不导入", color = TextMuted, fontSize = 11.sp)
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("锁定增量监听", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                            Text("新锁定照片自动入队，重连后自动补扫", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
+                            Text("新锁定照片和视频自动入队，重连后自动补扫", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
                         }
                         Switch(
                             checked = settings.lockedWatchEnabled,
@@ -220,6 +224,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DeleteAfterTransferChip(
                             checked = settings.deleteAfterLocked,
+                            label = "锁定内容传完后删相机原片",
                             onCheckedChange = { vm.setDeleteAfterLocked(it) },
                         )
                         Spacer(Modifier.weight(1f))
@@ -230,7 +235,7 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         ) { Text("重置基线", fontSize = 12.sp) }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("重置基线：之后扫描把当前锁定照片记为不导入，已导入记录保留。", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
+                    Text("重置基线：之后扫描把当前锁定内容记为不导入，已导入记录保留。", color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -239,8 +244,8 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             item {
                 EmptyState(
                     icon = AppIcons.Lock,
-                    title = "还没有发现锁定照片",
-                    body = "连接相机后点“扫描并传输锁定照片”。",
+                    title = "还没有发现锁定内容",
+                    body = "连接相机后点“扫描并传输锁定内容”。",
                 )
             }
         } else {
@@ -256,9 +261,9 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             title = { Text("重置基线？") },
             text = {
                 Text(
-                    "重置不会立刻下载或删除任何照片，已导入记录会保留。\n\n" +
-                        "重置后，下次扫描会把相机里当前锁定的照片重新记为“不导入”；之后只有新锁定的照片才会自动传输。\n\n" +
-                        "如果你想把以前锁定的旧照片也传回来，不要重置，请打开“导入之前锁定的图片”再扫描。",
+                    "重置不会立刻下载或删除任何内容，已导入记录会保留。\n\n" +
+                        "重置后，下次扫描会把相机里当前锁定的内容重新记为“不导入”；之后只有新锁定的内容才会自动传输。\n\n" +
+                        "如果你想把以前锁定的旧照片或视频也传回来，不要重置，请打开“导入之前锁定的照片和视频”再扫描。",
                 )
             },
             confirmButton = {
@@ -289,21 +294,38 @@ fun LockedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 private fun ProtectedRow(obj: CameraObjectEntity, vm: MainViewModel, connected: Boolean, onPreview: () -> Unit) {
     val conn by vm.connectionState.collectAsStateWithLifecycle()
     val isConnected = conn is ConnectionState.Connected
+    val context = LocalContext.current
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val activeTask = tasks.firstOrNull { it.cameraKey == obj.cameraKey && it.storageId == obj.storageId && it.handle == obj.handle && it.totalBytes == obj.size }
     var file by remember(obj.key) { mutableStateOf<File?>(vm.smallCached(obj)) }
     LaunchedEffect(obj.key, isConnected) {
         if (file == null && isConnected) file = vm.loadSmall(obj)
     }
+    var mediaUri by remember(obj.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(obj.key, obj.imported, activeTask?.status) {
+        if (obj.isVideo && (obj.imported || activeTask?.status == "COMPLETED")) {
+            mediaUri = vm.mediaUriFor(obj) ?: activeTask?.mediaUri
+        }
+    }
+    var durationMs by remember(obj.key) { mutableStateOf(-1L) }
+    LaunchedEffect(mediaUri) {
+        val uri = mediaUri
+        if (uri != null) durationMs = readVideoMeta(context, uri)?.durationMs ?: -1L
+    }
     ZCard(padding = PaddingValues(10.dp), onClick = onPreview) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(com.z50iiconnect.app.ui.theme.Surface2)) {
                 ThumbImage(file = file, contentDescription = obj.filename, modifier = Modifier.fillMaxSize())
+                if (obj.isVideo) {
+                    Box(Modifier.align(Alignment.BottomStart).padding(3.dp)) {
+                        SmallTag("视频", Color(0xFF7FD1FF))
+                    }
+                }
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    obj.filename.ifBlank { "照片 #${obj.handle}" },
+                    obj.filename.ifBlank { if (obj.isVideo) "视频 #${obj.handle}" else "照片 #${obj.handle}" },
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     maxLines = 1,
@@ -311,7 +333,12 @@ private fun ProtectedRow(obj: CameraObjectEntity, vm: MainViewModel, connected: 
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "${obj.ext.uppercase()} · ${formatBytes(obj.size)} · ${formatDate(obj.captureTimeMs)}",
+                    listOfNotNull(
+                        obj.ext.uppercase(),
+                        formatBytes(obj.size),
+                        formatDuration(durationMs).takeIf { it.isNotBlank() },
+                        formatDate(obj.captureTimeMs),
+                    ).joinToString(" · "),
                     color = TextMuted,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -343,6 +370,14 @@ private fun ProtectedRow(obj: CameraObjectEntity, vm: MainViewModel, connected: 
             }
             Spacer(Modifier.width(6.dp))
             when {
+                obj.isVideo && (obj.imported || activeTask?.status == "COMPLETED") -> OutlinedButton(
+                    onClick = { mediaUri?.let { playVideo(context, it) } },
+                    enabled = mediaUri != null,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(15.dp))
+                    Text("播放", fontSize = 12.sp)
+                }
                 obj.imported -> Unit
                 activeTask?.status == "FAILED" -> OutlinedButton(
                     onClick = { vm.retryTask(activeTask.id) },

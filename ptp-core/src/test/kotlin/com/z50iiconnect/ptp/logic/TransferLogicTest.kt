@@ -122,7 +122,8 @@ class TransferLogicTest {
         assertEquals(setOf(p2, p3, p4), onVideo.toTransfer.toSet())
         assertTrue(onVideo.baselineToRecord.isEmpty())
 
-        // Video excluded when format JPEG.
+        // Locked videos are treated like photos: once includeVideos=true, a photo-only format such as JPEG
+        // must not block them; only non-matching still images (NEF) are skipped by format.
         val onJpeg = LockedPlanner.plan(
             protectedObjects = protectedList + p4,
             existingBaseline = emptySet(),
@@ -132,8 +133,8 @@ class TransferLogicTest {
             format = TransferFormat.JPEG,
             includeVideos = true,
         )
-        assertEquals(setOf(p1, p4), onJpeg.toTransfer.toSet())
-        assertEquals(2, onJpeg.skippedByFormat)
+        assertEquals(setOf(p1, p3, p4), onJpeg.toTransfer.toSet())
+        assertEquals(1, onJpeg.skippedByFormat)
 
         // Already queued fingerprint is not queued twice.
         val dedup = LockedPlanner.plan(

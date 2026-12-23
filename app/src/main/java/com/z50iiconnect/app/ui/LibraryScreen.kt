@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +66,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.z50iiconnect.app.BuildConfig
 import com.z50iiconnect.app.data.CameraObjectEntity
 import com.z50iiconnect.app.data.IndexCounts
 import com.z50iiconnect.app.data.TaskStatus
@@ -90,13 +90,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class BrowseFilter(val label: String) {
-    PHOTO("全部照片"),
-    JPEG("JPG / HEIF"),
-    RAW("NEF 原片"),
+private enum class TypeFilter(val label: String) {
+    ALL("全部"),
+    PHOTO("照片"),
+    JPEG("JPG·HEIF"),
+    RAW("RAW"),
     VIDEO("视频"),
+}
+
+private enum class StateFilter(val label: String) {
+    ALL("全部"),
     UNIMPORTED("未导入"),
     LOCKED("已锁定"),
+    UNLOCKED("未锁定"),
 }
 
 @Composable
@@ -107,42 +113,44 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val objects by vm.allObjects.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
 
-    var filter by remember { mutableStateOf(BrowseFilter.PHOTO) }
+    var typeFilter by remember { mutableStateOf(TypeFilter.ALL) }
+    var stateFilter by remember { mutableStateOf(StateFilter.ALL) }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var previewSelectionMode by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
     val connected = state as? ConnectionState.Connected
-    val stage = BuildConfig.STAGE
-    val filters = remember(stage) {
-        val base = listOf(BrowseFilter.PHOTO, BrowseFilter.JPEG, BrowseFilter.RAW)
-        val withVideo = if (stage >= 25) base + BrowseFilter.VIDEO else base
-        withVideo + BrowseFilter.UNIMPORTED + BrowseFilter.LOCKED
-    }
-    val visible = remember(objects, filter) {
-        val filtered = when (filter) {
-            // ext is stored uppercase (JPG/NEF/...); compare via MediaKinds so case never matters.
-            BrowseFilter.PHOTO -> objects.filter { !it.isVideo && it.kindEnum.name != "OTHER" }
-            BrowseFilter.JPEG -> objects.filter {
-                MediaKinds.isJpeg(it.ext) || MediaKinds.isHeif(it.ext) ||
-                    it.ext.equals("TIF", true) || it.ext.equals("TIFF", true)
+    val visible = remember(objects, typeFilter, stateFilter) {
+        val filtered = objects.filter { obj ->
+            val typeOk = when (typeFilter) {
+                TypeFilter.ALL -> obj.kindEnum.name != "OTHER"
+                TypeFilter.PHOTO -> !obj.isVideo && obj.kindEnum.name != "OTHER"
+                TypeFilter.JPEG -> MediaKinds.isJpeg(obj.ext) || MediaKinds.isHeif(obj.ext) ||
+                    obj.ext.equals("TIF", true) || obj.ext.equals("TIFF", true)
+                TypeFilter.RAW -> MediaKinds.isRaw(obj.ext)
+                TypeFilter.VIDEO -> obj.isVideo
             }
-            BrowseFilter.RAW -> objects.filter { MediaKinds.isRaw(it.ext) }
-            BrowseFilter.VIDEO -> objects.filter { it.isVideo }
-            BrowseFilter.UNIMPORTED -> objects.filter { !it.imported && it.kindEnum.name != "OTHER" }
-            BrowseFilter.LOCKED -> objects.filter { it.isProtected }
+            val stateOk = when (stateFilter) {
+                StateFilter.ALL -> true
+                StateFilter.UNIMPORTED -> !obj.imported
+                StateFilter.LOCKED -> obj.isProtected
+                StateFilter.UNLOCKED -> !obj.isProtected
+            }
+            typeOk && stateOk
         }
         filtered.sortedWith(
             compareByDescending<CameraObjectEntity> { it.captureTimeMs ?: 0L }.thenByDescending { it.handle },
         )
     }
+    val photoCount = remember(objects) { objects.count { !it.isVideo && it.kindEnum.name != "OTHER" } }
+    val videoCount = remember(objects) { objects.count { it.isVideo } }
     val groupedByDay = remember(visible) {
         visible.groupBy { dayLabel(it.captureTimeMs ?: 0L) }.toList()
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(filter) { gridState.scrollToItem(0) }
+    LaunchedEffect(typeFilter, stateFilter) { gridState.scrollToItem(0) }
     val selectionMode = selection.isNotEmpty()
     val selectedObjects = remember(selection, objects) { objects.filter { it.key in selection } }
 
@@ -158,7 +166,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("相机照片", fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                        Text("相机相册", fontWeight = FontWeight.Bold, fontSize = 22.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(7.dp).clip(CircleShape).background(if (connected != null) OkGreen else Amber))
                             Spacer(Modifier.width(6.dp))
@@ -205,7 +213,12 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("共 ${objects.size} 张 · 已导入 ${counts.imported}", color = TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(
+                    "共 ${objects.size} 项（照片 $photoCount · 视频 $videoCount）· 已导入 ${counts.imported}",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
                 Text("当前 ${visible.size} 项", color = TextMuted, fontSize = 11.sp)
             }
             if (index.syncing) {
@@ -230,23 +243,39 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(2.dp))
             }
 
-            // Filter chips
+            // Filter chips: type × state, freely combinable.
             androidx.compose.foundation.lazy.LazyRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(filters.size, key = { filters[it].name }) { idx ->
-                    val f = filters[idx]
-                    val sel = f == filter
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (sel) Amber else Surface1,
-                        contentColor = if (sel) Ink else TextMuted,
-                        border = BorderStroke(1.dp, if (sel) Amber else BorderColor),
-                        modifier = Modifier.clickable { filter = f; selection = emptySet(); previewKey = null },
-                    ) {
-                        Text(f.label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
-                    }
+                items(TypeFilter.entries.size, key = { "type_${TypeFilter.entries[it].name}" }) { idx ->
+                    val f = TypeFilter.entries[idx]
+                    FilterChip(
+                        label = f.label,
+                        selected = f == typeFilter,
+                        onClick = {
+                            typeFilter = f
+                            selection = emptySet()
+                            previewKey = null
+                        },
+                    )
+                }
+            }
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(StateFilter.entries.size, key = { "state_${StateFilter.entries[it].name}" }) { idx ->
+                    val f = StateFilter.entries[idx]
+                    FilterChip(
+                        label = f.label,
+                        selected = f == stateFilter,
+                        onClick = {
+                            stateFilter = f
+                            selection = emptySet()
+                            previewKey = null
+                        },
+                    )
                 }
             }
             Row(
@@ -256,6 +285,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 DeleteAfterTransferChip(
                     checked = settings.deleteAfterBrowse,
                     enabled = connected != null,
+                    label = "传完删除相机原片（照片 / 视频）",
                     onCheckedChange = { vm.setDeleteAfterBrowse(it) },
                 )
             }
@@ -272,8 +302,8 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     } else {
                         EmptyState(
                             icon = AppIcons.PhotoLibrary,
-                            title = if (objects.isEmpty()) "还没有照片" else "当前筛选下没有照片",
-                            body = if (objects.isEmpty()) "确认相机存储卡有照片后点右上角刷新。" else "换一个筛选条件试试。",
+                            title = if (objects.isEmpty()) "还没有照片或视频" else "当前筛选下没有内容",
+                            body = if (objects.isEmpty()) "确认相机存储卡有内容后点右上角刷新。" else "换一个筛选条件试试。",
                         )
                     }
                 }
@@ -380,6 +410,24 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) Amber else Surface1,
+        contentColor = if (selected) Ink else TextMuted,
+        border = BorderStroke(1.dp, if (selected) Amber else BorderColor),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
 private fun dayLabel(ms: Long): String {
     if (ms <= 0L) return "未知日期"
     val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -404,12 +452,20 @@ private fun ThumbCell(
 ) {
     val conn by vm.connectionState.collectAsStateWithLifecycle()
     val connected = conn is ConnectionState.Connected
+    val context = LocalContext.current
     var file by remember(obj.key) { mutableStateOf<File?>(vm.smallCached(obj)) }
     LaunchedEffect(obj.key, connected) {
         if (file == null && connected) {
             file = vm.loadSmall(obj)
         } else if (file == null && !connected) {
             vm.smallCached(obj)?.let { file = it }
+        }
+    }
+    var durationMs by remember(obj.key) { mutableStateOf(-1L) }
+    LaunchedEffect(obj.key, obj.imported) {
+        if (obj.isVideo && obj.imported) {
+            val uri = vm.mediaUriFor(obj)
+            if (uri != null) durationMs = readVideoMeta(context, uri)?.durationMs ?: -1L
         }
     }
     val shape = RoundedCornerShape(6.dp)
@@ -484,6 +540,15 @@ private fun ThumbCell(
                 Text("已导入", color = OkGreen, fontSize = 9.sp, fontWeight = FontWeight.Medium)
             }
         }
+        if (obj.isVideo && durationMs > 0) {
+            Text(
+                formatDuration(durationMs),
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 4.dp),
+            )
+        }
     }
 }
 
@@ -552,6 +617,7 @@ fun PhotoPreviewOverlay(
     }
     val conn by vm.connectionState.collectAsStateWithLifecycle()
     val connected = conn is ConnectionState.Connected
+    val context = LocalContext.current
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val initialIndex = remember(objects.size) {
         objects.indexOfFirst { it.key == startKey }.let { if (it >= 0) it else 0 }
@@ -578,6 +644,19 @@ fun PhotoPreviewOverlay(
             it.handle == latest.handle && it.totalBytes == latest.size &&
             it.status != TaskStatus.CANCELLED
     }
+    var latestUri by remember(latest.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(latest.key, latest.imported, activeTask?.status) {
+        latestUri = if (latest.isVideo && (latest.imported || activeTask?.status == "COMPLETED")) {
+            vm.mediaUriFor(latest) ?: activeTask?.mediaUri
+        } else null
+    }
+    var latestMeta by remember(latest.key) { mutableStateOf<VideoMeta?>(null) }
+    LaunchedEffect(latestUri) {
+        val uri = latestUri
+        latestMeta = if (uri != null) readVideoMeta(context, uri) else null
+    }
+    val shownW = if (latest.width > 0) latest.width else latestMeta?.width ?: 0
+    val shownH = if (latest.height > 0) latest.height else latestMeta?.height ?: 0
     val useDelete = deleteAfter
 
     Dialog(
@@ -592,7 +671,7 @@ fun PhotoPreviewOverlay(
                         IconButton(onClick = onClose) { Icon(AppIcons.Close, "返回", tint = Color.White) }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                latest.filename.ifBlank { "照片 #${latest.handle}" },
+                                latest.filename.ifBlank { if (latest.isVideo) "视频 #${latest.handle}" else "照片 #${latest.handle}" },
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
                                 maxLines = 1,
@@ -600,9 +679,11 @@ fun PhotoPreviewOverlay(
                             )
                             Text(
                                 listOfNotNull(
+                                    "视频".takeIf { latest.isVideo },
                                     latest.ext.uppercase().takeIf { it.isNotBlank() },
                                     if (latest.size > 0) formatBytes(latest.size) else null,
-                                    "${latest.width}×${latest.height}".takeIf { latest.width > 0 && latest.height > 0 },
+                                    "${shownW}×${shownH}".takeIf { shownW > 0 && shownH > 0 },
+                                    formatDuration(latestMeta?.durationMs ?: -1L).takeIf { it.isNotBlank() },
                                     formatDate(latest.captureTimeMs).takeIf { it != "—" },
                                     "${page + 1}/${objects.size} · 左右滑动切换",
                                 ).joinToString(" · "),
@@ -716,7 +797,10 @@ fun PhotoPreviewOverlay(
                                     ) {
                                         Icon(AppIcons.CloudDownload, null, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (useDelete) "下载后删原片" else "下载原图", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            if (useDelete) "下载后删原片" else if (latest.isVideo) "下载视频" else "下载原图",
+                                            fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                                        )
                                     }
                                 }
                                 !latest.imported && activeTask != null -> {
@@ -727,6 +811,18 @@ fun PhotoPreviewOverlay(
                                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     ) {
                                         Text(statusLabel(activeTask.status), fontSize = 14.sp, lineHeight = 20.sp)
+                                    }
+                                }
+                                latest.isVideo && (latest.imported || activeTask?.status == "COMPLETED") -> {
+                                    Button(
+                                        onClick = { latestUri?.let { playVideo(context, it) } },
+                                        enabled = latestUri != null,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    ) {
+                                        Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("播放视频", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                                     }
                                 }
                             }

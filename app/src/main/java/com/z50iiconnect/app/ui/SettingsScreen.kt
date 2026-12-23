@@ -291,7 +291,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(4.dp))
             ToggleLine(
                 title = "导入之前锁定的图片",
-                subtitle = if (settings.importPreviouslyLocked) "开启：传所有未导入的锁定照片（含旧照片）" else "关闭：现有锁定照片不传，只传之后新锁定的",
+                subtitle = if (settings.importPreviouslyLocked) "开启：传所有未导入的锁定照片和视频" else "关闭：现有锁定内容不传，只传之后新锁定的",
                 checked = settings.importPreviouslyLocked,
                 onCheckedChange = { vm.setImportPreviouslyLocked(it) },
             )
@@ -599,7 +599,7 @@ private fun TaskRow(task: TransferTaskEntity, vm: MainViewModel) {
                     Text(task.filename, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "${modeLabel(task.mode)} · ${task.ext.uppercase()} · ${formatBytes(task.totalBytes)}",
+                        "${queueModeLabel(task)} · ${task.ext.uppercase()} · ${formatBytes(task.totalBytes)}",
                         color = TextMuted,
                         fontSize = 10.sp,
                     )
@@ -664,9 +664,3 @@ private fun TaskRow(task: TransferTaskEntity, vm: MainViewModel) {
     }
 }
 
-private fun modeLabel(mode: String): String = when (mode) {
-    com.z50iiconnect.app.data.ObjectKeys.MODE_LOCKED -> "锁定模式"
-    com.z50iiconnect.app.data.ObjectKeys.MODE_LIVE -> "即拍即传"
-    com.z50iiconnect.app.data.ObjectKeys.MODE_VIDEO -> "视频下载"
-    else -> "查看并传输"
-}

@@ -359,17 +359,6 @@ object AppIcons {
         }
     }
 
-    val VideoLibrary: ImageVector by lazy {
-        vector("VideoLibrary") {
-            stroke {
-                roundRect(7f, 4f, 21f, 17f, 2f)
-                moveTo(4f, 7f); lineTo(3.5f, 7f); quadTo(3f, 7f, 3f, 7.5f)
-                lineTo(3f, 19f); quadTo(3f, 20f, 4f, 20f); lineTo(15f, 20f)
-            }
-            fill { moveTo(11f, 7.5f); lineTo(16.5f, 10.5f); lineTo(11f, 13.5f); close() }
-        }
-    }
-
     val Warning: ImageVector by lazy {
         vector("Warning") {
             stroke {

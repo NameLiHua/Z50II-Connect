@@ -95,7 +95,7 @@ enum class TransferFormat(val label: String) {
         }
     }
 
-    /** Format filter for manual browsing/video tabs: videos are shown by the video tab separately. */
+    /** Manual/UI format filter (photos only; videos are handled by the unified browse filters). */
     fun acceptsManual(kind: ObjectKind, ext: String): Boolean {
         return when (kind) {
             ObjectKind.IMAGE -> when (this) {
@@ -257,7 +257,9 @@ object LockedPlanner {
                 skippedFormat++
                 continue
             }
-            val formatOk = if (obj.kind == ObjectKind.VIDEO) format == TransferFormat.ALL else format.accepts(obj.kind, obj.extension)
+            // Photo format (JPEG/RAW) only filters still images; once locked videos are enabled
+            // they are transferred like photos and never blocked by the photo format preference.
+            val formatOk = if (obj.kind == ObjectKind.VIDEO) true else format.accepts(obj.kind, obj.extension)
             if (!formatOk) {
                 skippedFormat++
                 continue

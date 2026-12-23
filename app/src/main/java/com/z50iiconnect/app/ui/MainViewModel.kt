@@ -269,13 +269,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun enqueueVideos(selected: List<CameraObjectEntity>) {
-        viewModelScope.launch {
-            val r = graph.transfer.enqueue(selected, ObjectKeys.MODE_VIDEO)
-            emitMessage(r.message)
-        }
-    }
-
     fun enqueueLocked(selected: List<CameraObjectEntity>) {
         viewModelScope.launch {
             val r = graph.transfer.enqueue(selected, ObjectKeys.MODE_LOCKED)
@@ -316,7 +309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLockedWatchEnabled(value: Boolean) {
         graph.settings.setLockedWatchEnabled(value)
-        emitMessage(if (value) "已开启锁定增量监听" else "已关闭锁定增量监听；新锁定照片可在锁定页手动重扫")
+        emitMessage(if (value) "已开启锁定增量监听" else "已关闭锁定增量监听；新锁定内容可在锁定页手动重扫")
     }
 
     // endregion
@@ -339,9 +332,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setImportPreviouslyLocked(value: Boolean) {
         graph.settings.setImportPreviouslyLocked(value)
         if (!value) {
-            emitMessage("关闭后：首次扫描会把当前所有锁定照片记为基线，不导入旧锁定照片")
+            emitMessage("关闭后：首次扫描会把当前所有锁定内容记为基线，不导入旧锁定内容")
         } else {
-            emitMessage("开启后：所有锁定且未导入过的照片都会进入传输队列")
+            emitMessage("开启后：所有锁定且未导入过的照片和视频都会进入传输队列")
         }
     }
 
