@@ -1,6 +1,8 @@
 ﻿package com.z50iiconnect.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,9 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z50iiconnect.app.data.ObjectKeys
 import com.z50iiconnect.app.ptp.ConnectionState
 import com.z50iiconnect.app.ui.theme.Amber
-import com.z50iiconnect.app.ui.theme.InfoBlue
 import com.z50iiconnect.app.ui.theme.Ink
 import com.z50iiconnect.app.ui.theme.OkGreen
+import com.z50iiconnect.app.ui.theme.Surface1
 import com.z50iiconnect.app.ui.theme.Surface2
 import com.z50iiconnect.app.ui.theme.TextMuted
 import com.z50iiconnect.app.ui.theme.WarnRed
@@ -54,6 +59,26 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val connected = conn is ConnectionState.Connected
     val liveTasks = tasks.filter { it.mode == ObjectKeys.MODE_LIVE }
     var showAllLiveTasks by remember { mutableStateOf(false) }
+    val statusColor = when {
+        live.active && live.paused -> Amber
+        live.active -> OkGreen
+        else -> TextMuted
+    }
+    val statusTitle = when {
+        live.active && live.paused -> "等待相机连接"
+        live.active -> "监听中"
+        else -> "未开启"
+    }
+    val shortStatus = when {
+        live.active && live.paused -> "等待连接"
+        live.active -> "监听中"
+        else -> "未开启"
+    }
+    val formatText = when (settings.transferFormat) {
+        com.z50iiconnect.ptp.logic.TransferFormat.JPEG -> "JPEG"
+        com.z50iiconnect.ptp.logic.TransferFormat.RAW -> "RAW"
+        else -> "全部"
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -61,45 +86,82 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("即拍即传", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("新拍照片和视频自动传", color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("即拍即传", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+                    Spacer(Modifier.width(6.dp))
+                    Text(shortStatus, color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
 
         item {
-            val statusColor = when {
-                live.active && live.paused -> Amber
-                live.active -> OkGreen
-                else -> TextMuted
-            }
-            ZCard(color = if (live.active) OkGreen.copy(alpha = 0.10f) else com.z50iiconnect.app.ui.theme.Surface1) {
+            ZCard(
+                color = if (live.active) OkGreen.copy(alpha = 0.08f) else Surface1,
+                padding = PaddingValues(16.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(AppIcons.Bolt, null, tint = statusColor, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(statusColor.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(AppIcons.Bolt, null, tint = statusColor, modifier = Modifier.size(23.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
+                        Text(statusTitle, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
-                            when {
-                                live.active && live.paused -> "已开启 · 等待连接"
-                                live.active -> "监听中"
-                                else -> "未开启"
-                            },
-                            color = statusColor,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                        )
-                        Text(
-                            when {
-                                live.active && live.paused -> "连上相机后自动继续"
-                                live.active -> "新拍照片和视频自动传"
-                                else -> "开启后传新拍内容"
-                            },
+                            if (live.active) "新拍照片和视频自动传" else "开启后自动传新拍照片和视频",
                             color = TextMuted,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                         )
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                if (live.active) {
+                    OutlinedButton(
+                        onClick = { vm.disableLive() },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text("关闭即拍即传", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    }
+                } else {
+                    Button(
+                        onClick = { vm.enableLive() },
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Icon(AppIcons.Bolt, null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("开启即拍即传", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DeleteAfterTransferChip(
+                        checked = settings.deleteAfterLive,
+                        label = "传完删原片",
+                        onCheckedChange = { vm.setDeleteAfterLive(it) },
+                    )
+                    InfoButton(
+                        title = "传完删原片",
+                        text = "开启后，新拍的照片和视频传输并校验成功后会从相机存储卡中删除。\n\n删除前会逐个校验文件完整性，删除后无法恢复。",
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text("照片 $formatText · 视频", color = TextMuted, fontSize = 11.sp)
+                }
+
                 if (live.active) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,33 +176,7 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 }
                 if (live.lastMessage.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(live.lastMessage, color = if (live.active) TextMuted else TextMuted, fontSize = 12.sp, lineHeight = 17.sp)
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (live.active) {
-                        OutlinedButton(onClick = { vm.disableLive() }, modifier = Modifier.weight(1f)) {
-                            Text("关闭")
-                        }
-                    } else {
-                        Button(onClick = { vm.enableLive() }, modifier = Modifier.weight(1f)) {
-                            Icon(AppIcons.Bolt, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("开启")
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DeleteAfterTransferChip(
-                        checked = settings.deleteAfterLive,
-                        label = "传完删原片",
-                        onCheckedChange = { vm.setDeleteAfterLive(it) },
-                    )
-                    InfoButton(
-                        title = "传完删原片",
-                        text = "开启后，新拍的照片和视频传输并校验成功后会从相机存储卡中删除。\n\n删除前会逐个校验文件完整性，删除后无法恢复。",
-                    )
+                    Text(live.lastMessage, color = TextMuted, fontSize = 12.sp, lineHeight = 17.sp)
                 }
                 if (!connected && live.active) {
                     Spacer(Modifier.height(8.dp))
@@ -160,17 +196,6 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         Text("有 ${summary.pending} 项等待传输，正在等相机重新连上后自动续传。", color = Amber, fontSize = 12.sp)
                     }
                 }
-            }
-        }
-
-        item {
-            ZCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    "自动传：照片（${when (settings.transferFormat) { com.z50iiconnect.ptp.logic.TransferFormat.JPEG -> "JPEG/HEIF"; com.z50iiconnect.ptp.logic.TransferFormat.RAW -> "RAW"; else -> "全部" }}）+ 视频",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                )
             }
         }
 
@@ -234,7 +259,6 @@ fun LiveScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         }
     }
 }
-
 
 @Composable
 private fun StatBox(label: String, value: String, modifier: Modifier = Modifier) {

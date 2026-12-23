@@ -80,14 +80,14 @@ import com.z50iiconnect.app.ui.theme.WarnRed
 import com.z50iiconnect.app.ui.theme.Z50Theme
 
 enum class AppTab(val label: String, val icon: ImageVector) {
+    LIVE("即拍", AppIcons.Bolt),
     BROWSE("浏览", AppIcons.PhotoLibrary),
     LOCKED("锁定", AppIcons.Lock),
-    LIVE("即拍", AppIcons.Bolt),
     SETTINGS("设置", AppIcons.Settings),
 }
 
 fun tabsForStage(stage: Int): List<AppTab> = when {
-    stage >= 3 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.LIVE, AppTab.SETTINGS)
+    stage >= 3 -> listOf(AppTab.LIVE, AppTab.BROWSE, AppTab.LOCKED, AppTab.SETTINGS)
     stage >= 25 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.SETTINGS)
     stage >= 2 -> listOf(AppTab.BROWSE, AppTab.LOCKED, AppTab.SETTINGS)
     else -> listOf(AppTab.BROWSE, AppTab.SETTINGS)
@@ -103,10 +103,11 @@ fun AppRoot(vm: MainViewModel) {
     val live by vm.liveState.collectAsStateWithLifecycle()
     val pairing by vm.pairing.collectAsStateWithLifecycle()
 
-    var tabName by rememberSaveable { mutableStateOf(AppTab.BROWSE.name) }
-    var showQueue by remember { mutableStateOf(false) }
     val tabs = remember { tabsForStage(BuildConfig.STAGE) }
-    val selectedTab = tabs.firstOrNull { it.name == tabName } ?: AppTab.BROWSE
+    var tabName by rememberSaveable { mutableStateOf((tabs.firstOrNull() ?: AppTab.BROWSE).name) }
+    var showQueue by remember { mutableStateOf(false) }
+    val defaultTab = tabs.firstOrNull() ?: AppTab.BROWSE
+    val selectedTab = tabs.firstOrNull { it.name == tabName } ?: defaultTab
 
     // Foreground resume hook (keeps queue/live engine consistent after returning from background).
     val lifecycleOwner = LocalLifecycleOwner.current
