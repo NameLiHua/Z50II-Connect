@@ -128,7 +128,7 @@ final class ConnectionServiceTests: XCTestCase {
         XCTAssertNil(service.currentClient())
     }
 
-    func testSessionAlreadyOpenFailsAtStepFive() throws {
+    func testSessionAlreadyOpenIsRecoveredTransparently() throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let dir = makeTempDirectory()
@@ -139,12 +139,12 @@ final class ConnectionServiceTests: XCTestCase {
         let service = ConnectionService(settings: settings, db: db, log: makeLog(dir), enableDiscoveryFallback: false)
         server.sessionAlreadyOpenOnce = true
 
+        // PtpIpClient.openSession closes the stale session and retries, so step 5 still succeeds.
         service.connectHotspot(host: "127.0.0.1", port: server.port)
-        XCTAssertTrue(waitUntil(description: "failed") { isFailed(service.currentState) })
-        guard case .failed(let message, let hint, _) = service.currentState else { return XCTFail("expected failed") }
-        XCTAssertTrue(message.contains("SessionAlreadyOpen"), message)
-        XCTAssertTrue(hint.contains("SnapBridge"))
-        XCTAssertNil(service.currentClient())
+        XCTAssertTrue(waitUntil(description: "connected after session recovery") { isConnected(service.currentState) })
+        XCTAssertEqual(server.lastSessionOpenCount, 1)
+        XCTAssertNotNil(service.currentClient())
+        service.disconnect()
     }
 
     func testReconnectAfterServerDropsConnection() throws {

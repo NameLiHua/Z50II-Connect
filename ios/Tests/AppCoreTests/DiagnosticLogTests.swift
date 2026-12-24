@@ -33,13 +33,16 @@ final class DiagnosticLogTests: XCTestCase {
         let dir = makeTempDirectory()
         let url = dir.appendingPathComponent("diagnostics.log")
         let log = DiagnosticLog(fileURL: url)
-        let padding = String(repeating: "x", count: 400)
-        for i in 0..<1000 {
+        // ~170-byte lines: 1500 of them stay under the 300KB limit, matching Android's takeLast(1500) rollover.
+        let padding = String(repeating: "x", count: 140)
+        for i in 0..<2200 {
             log.i("Roll", "\(i) \(padding)")
         }
         let size = log.sizeBytes
-        XCTAssertLessThanOrEqual(size, 300_000 + 600, "log should be truncated near 300KB, got \(size)")
+        XCTAssertLessThanOrEqual(size, 300_000, "log should roll over near 300KB, got \(size)")
+        XCTAssertGreaterThan(size, 150_000)
         let tail = log.readTail(maxLines: 10)
-        XCTAssertTrue(tail.contains("999"))
+        XCTAssertTrue(tail.contains("2199"))
+        XCTAssertEqual(tail.split(separator: "\n").count, 10)
     }
 }
