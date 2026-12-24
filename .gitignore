@@ -10,3 +10,9 @@ captures/
 .externalNativeBuild/
 .cxx/
 deliverables/apk/*.apk
+# iOS (XcodeGen generates the .xcodeproj from ios/App/project.yml)
+ios/.build/
+ios/App/Z50IIConnect.xcodeproj/
+DerivedData/
+.DS_Store
+xcuserdata/
