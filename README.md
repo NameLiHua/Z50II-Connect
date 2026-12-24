@@ -290,7 +290,7 @@ D:\Android\gradle\gradle-8.9\bin\gradle.bat -p D:\CodeLife\Code\z50ii_connect :p
 - 里程碑：M1 协议核心 → M2 App 骨架/连接 → M3 浏览 → M4 传输 → M5 锁定 → M6 即拍即传 → M7 收尾（队列子页/设置/诊断/未签名 IPA），代码全部完成并通过 CI（`swift test` 75/75、模拟器构建、未签名 Release archive），tag `ios-m7-final`。
 - 功能对齐：连接与配对（相机连手机热点为主推）、浏览/筛选/预览/NEF 内嵌 JPEG/视频、传输队列（断点续传/校验/落盘/台账/传完删原片/暂停/速度/ETA）、锁定内容（基线/增量监听/导入旧锁定/重置基线）、即拍即传（事件队列 + 轮询 + 句柄 diff 三路发现）、设置/诊断/连接医生。
 - 与 Android 的主要差异：iOS 无后台服务，传输与即拍仅在前台运行（切后台断连、回前台自动重连续传）；「手机连相机 Wi‑Fi」不做主打（需要付费开发者账号的 Hotspot Configuration 能力）；照片保存在 App 沙盒 `Documents/Z50II Connect/`（Pictures / Movies / Download），通过「文件」App → 我的 iPhone → Z50II Connect 查看，卸载 App 会一并删除。
-- 未签名 IPA：GitHub Release [`ios-m7-final`](https://github.com/NameLiHua/Z50II-Connect/releases/tag/ios-m7-final) 附件 `Z50IIConnect-unsigned.ipa`（约 757 KB，`.app` 1.8 MB）+ `size-report.md`；需自签（Xcode / AltStore / Sideloadly + 免费 Apple ID）后安装到真机。CI 也会上传 artifact `Z50IIConnect-unsigned-ipa`。
+- 未签名 IPA：GitHub Release [`ios-m7-final`](https://github.com/NameLiHua/Z50II-Connect/releases/tag/ios-m7-final) 附件 `Z50IIConnect-unsigned.ipa`（约 757 KB，`.app` 1.8 MB）+ `size-report.md`；需自签（Xcode / AltStore / Sideloadly + 免费 Apple ID）后安装到真机，详细步骤见 [`docs/ios-install-guide.md`](docs/ios-install-guide.md)。CI 也会上传 artifact `Z50IIConnect-unsigned-ipa`。
 - 尚未做 iPhone 真机验证（M8 待设备）；完整实施记录见 [`docs/ios-implementation-spec.md`](docs/ios-implementation-spec.md)，方案与 61 项功能表见 [`docs/ios-migration-plan.md`](docs/ios-migration-plan.md)。
 
 ---
