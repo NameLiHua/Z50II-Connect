@@ -325,7 +325,7 @@ CREATE TABLE live_seen (
 | 里程碑 | 内容 | 状态 |
 | --- | --- | --- |
 | M0 | 方案 + 功能总表 | ✅ 已完成（`docs/ios-migration-plan.md`） |
-| M1 | `PTPCore` Swift 包 + 22 条 XCTest + 模拟相机端到端 + CI | 🚧 本次实施 |
+| M1 | `PTPCore` Swift 包 + 22 条 XCTest + 模拟相机端到端 + CI | ✅ 已完成：CI `macos-15-intel` 27/27 通过（22 条移植 + 5 条端到端） |
 | M2 | App 骨架 + SQLite 7 表 + 连接页/六步/发现/重连/配对/诊断 + 模拟器模拟相机入口 | ⬜ 待开始 |
 | M3 | 浏览（索引/缩略图/网格/筛选/日期/多选/预览/NEF/视频） | ⬜ |
 | M4 | 传输（队列/分块/续传/校验/落盘 Files/台账/暂停/速度/删除/补删） | ⬜ |
