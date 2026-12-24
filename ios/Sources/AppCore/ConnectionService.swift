@@ -90,11 +90,11 @@ public final class ConnectionService: ObservableObject {
     private let pairingQueue = DispatchQueue(label: "z50ii.pairing")
 
     private var generation = 0
-    private var _state: ConnectionState = .disconnected
-    private var _deviceInfo: PtpDeviceInfo?
-    private var _storageInfos: [PtpStorageInfo] = []
-    private var _cameraKey: String?
-    private var _pairing = SmartPairingState()
+    private var storedState: ConnectionState = .disconnected
+    private var storedDeviceInfo: PtpDeviceInfo?
+    private var storedStorageInfos: [PtpStorageInfo] = []
+    private var storedCameraKey: String?
+    private var storedPairing = SmartPairingState()
     private var activeClient: PtpIpClient?
     private var activeConfig: ActiveConfig?
     private var lastAttemptConfig: ActiveConfig?
@@ -113,27 +113,27 @@ public final class ConnectionService: ObservableObject {
 
     public var currentState: ConnectionState {
         lock.lock(); defer { lock.unlock() }
-        return _state
+        return storedState
     }
 
     public var currentPairing: SmartPairingState {
         lock.lock(); defer { lock.unlock() }
-        return _pairing
+        return storedPairing
     }
 
     public var currentCameraKey: String? {
         lock.lock(); defer { lock.unlock() }
-        return _cameraKey
+        return storedCameraKey
     }
 
     public var currentDeviceInfo: PtpDeviceInfo? {
         lock.lock(); defer { lock.unlock() }
-        return _deviceInfo
+        return storedDeviceInfo
     }
 
     public var currentStorageInfos: [PtpStorageInfo] {
         lock.lock(); defer { lock.unlock() }
-        return _storageInfos
+        return storedStorageInfos
     }
 
     public var isConnected: Bool {
@@ -171,20 +171,20 @@ public final class ConnectionService: ObservableObject {
     // MARK: - Publishing
 
     private func publishState(_ s: ConnectionState) {
-        lock.lock(); _state = s; lock.unlock()
+        lock.lock(); storedState = s; lock.unlock()
         DispatchQueue.main.async { [weak self] in self?.state = s }
     }
 
     private func publishPairing(_ p: SmartPairingState) {
-        lock.lock(); _pairing = p; lock.unlock()
+        lock.lock(); storedPairing = p; lock.unlock()
         DispatchQueue.main.async { [weak self] in self?.pairing = p }
     }
 
     private func publishCamera(_ key: String?, device: PtpDeviceInfo?, infos: [PtpStorageInfo]) {
         lock.lock()
-        _cameraKey = key
-        _deviceInfo = device
-        _storageInfos = infos
+        storedCameraKey = key
+        storedDeviceInfo = device
+        storedStorageInfos = infos
         lock.unlock()
         DispatchQueue.main.async { [weak self] in
             self?.cameraKey = key
@@ -331,7 +331,7 @@ public final class ConnectionService: ObservableObject {
         lock.lock()
         let c = activeClient
         var connected = false
-        if case .connected = _state { connected = true }
+        if case .connected = storedState { connected = true }
         lock.unlock()
         guard let client = c, connected else { return }
         handleClientLost(client, PtpIOError(reason))
@@ -371,7 +371,7 @@ public final class ConnectionService: ObservableObject {
     private func runPairing(client: PtpIpClient, manual: Bool) {
         lock.lock()
         let live = activeClient === client && !client.isClosed
-        let key = _cameraKey ?? ""
+        let key = storedCameraKey ?? ""
         lock.unlock()
         if !live {
             publishPairing(SmartPairingState(error: true, message: "相机连接已断开，配对没有执行"))

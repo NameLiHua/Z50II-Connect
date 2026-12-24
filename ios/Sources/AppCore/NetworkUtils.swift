@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import PTPCore
 
 public enum NetworkUtils {
     public struct LocalV4: Equatable {
