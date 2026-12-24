@@ -12,6 +12,9 @@ final class IndexServiceTests: XCTestCase {
         let settings = SettingsStore(defaults: defaults)
         let graph = AppGraph(settings: settings, db: db, log: log,
                              thumbCacheDir: dir.appendingPathComponent("thumbs_v2"),
+                             partsDir: dir.appendingPathComponent("parts"),
+                             documentsBase: dir.appendingPathComponent("docs"),
+                             mediaRoot: dir.appendingPathComponent("docs").appendingPathComponent("Z50II Connect"),
                              enableDiscoveryFallback: false)
         return (graph, server, defaults, suite, dir)
     }

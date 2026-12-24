@@ -14,6 +14,9 @@ final class ThumbServiceTests: XCTestCase {
         let settings = SettingsStore(defaults: defaults)
         let graph = AppGraph(settings: settings, db: db, log: log,
                              thumbCacheDir: dir.appendingPathComponent("thumbs_v2"),
+                             partsDir: dir.appendingPathComponent("parts"),
+                             documentsBase: dir.appendingPathComponent("docs"),
+                             mediaRoot: dir.appendingPathComponent("docs").appendingPathComponent("Z50II Connect"),
                              enableDiscoveryFallback: false)
         graph.connection.connectHotspot(host: "127.0.0.1", port: server.port)
         XCTAssertTrue(waitUntil(description: "connected") { isConnected(graph.connection.currentState) })

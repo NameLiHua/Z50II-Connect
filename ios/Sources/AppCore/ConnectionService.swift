@@ -80,6 +80,23 @@ public final class ConnectionService: ObservableObject {
     public var onConnected: ((ConnectedInfo) -> Void)?
     public var onDisconnected: (() -> Void)?
     public var onEvent: ((PtpEvent) -> Void)?
+    private let eventLock = NSLock()
+    private var eventListeners: [(PtpEvent) -> Void] = []
+
+    /// Registers an additional camera-event listener (PTP event socket thread). Thread-safe.
+    public func addEventListener(_ listener: @escaping (PtpEvent) -> Void) {
+        eventLock.lock()
+        eventListeners.append(listener)
+        eventLock.unlock()
+    }
+
+    func dispatchEvent(_ event: PtpEvent) {
+        onEvent?(event)
+        eventLock.lock()
+        let listeners = eventListeners
+        eventLock.unlock()
+        for listener in listeners { listener(event) }
+    }
     public var enableDiscoveryFallback: Bool
 
     private let settings: SettingsStore
@@ -601,7 +618,7 @@ public final class ConnectionService: ObservableObject {
                 friendlyName: "Z50II Connect",
                 connectTimeoutMs: 5_000,
                 readTimeoutMs: 12_000,
-                onEvent: { [weak self] event in self?.onEvent?(event) },
+                onEvent: { [weak self] event in self?.dispatchEvent(event) },
                 onDisconnect: { [weak self] error in
                     if let c = clientBox { self?.handleClientLost(c, error) }
                 }

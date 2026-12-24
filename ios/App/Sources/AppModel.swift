@@ -24,6 +24,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var objects: [CameraObjectRecord] = []
     @Published private(set) var counts = IndexCounts()
 
+    // Transfer (M4)
+    @Published private(set) var transferRuntime = TransferRuntimeState()
+    @Published private(set) var transferSummary = TransferSummary()
+    @Published private(set) var transferTasks: [TransferTaskRecord] = []
+    @Published private(set) var lockedState = LockedScanState()
+
     private var cancellables = Set<AnyCancellable>()
     private var didAutoConnect = false
     private let dbQueue = DispatchQueue(label: "z50ii.model.db", qos: .userInitiated)
@@ -57,7 +63,10 @@ final class AppModel: ObservableObject {
         let files = FileStore(documentsBase: docsBase, cachesBase: cachesBase)
         let graph = AppGraph(
             settings: store, db: database, log: diagnosticLog,
-            thumbCacheDir: cachesBase.appendingPathComponent("thumbs_v2", isDirectory: true)
+            thumbCacheDir: cachesBase.appendingPathComponent("thumbs_v2", isDirectory: true),
+            partsDir: supportDir.appendingPathComponent("transfer_parts", isDirectory: true),
+            documentsBase: docsBase,
+            mediaRoot: files.mediaDirectory
         )
 
         self.graph = graph
@@ -85,6 +94,17 @@ final class AppModel: ObservableObject {
             self?.indexState = st
             self?.reloadObjects()
         }.store(in: &cancellables)
+        graph.transfer.$runtime.receive(on: DispatchQueue.main).sink { [weak self] rt in
+            guard let self = self else { return }
+            self.transferRuntime = rt
+            self.reloadTransfer()
+            if rt.activeTaskId == nil { self.reloadObjects() }
+        }.store(in: &cancellables)
+        graph.transfer.$lockedState.receive(on: DispatchQueue.main).sink { [weak self] st in
+            self?.lockedState = st
+            if !st.scanning { self?.reloadObjects() }
+        }.store(in: &cancellables)
+        graph.transfer.startLockedPolling()
     }
 
     /// Once per process launch, mirroring Android's `autoTried` in AppRoot.kt.
@@ -159,20 +179,74 @@ final class AppModel: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    // M4/M5 will replace these with TransferManager-backed implementations.
+    // MARK: - Transfer (M4)
+
+    var transfer: TransferManager { graph.transfer }
+
+    func reloadTransfer() {
+        dbQueue.async { [weak self] in
+            guard let self = self else { return }
+            let recent = (try? self.database.recentTasks(limit: 120)) ?? []
+            let pending = (try? self.database.countPendingTasks()) ?? 0
+            let failed = (try? self.database.countFailedTasks()) ?? 0
+            let completed = (try? self.database.scalarInt("SELECT COUNT(*) FROM transfer_tasks WHERE status = 'COMPLETED'")) ?? 0
+            let summary = TransferSummary(runtime: self.graph.transfer.currentRuntime, pending: pending,
+                                          failed: failed, completed: Int(completed))
+            DispatchQueue.main.async {
+                self.transferTasks = recent
+                self.transferSummary = summary
+            }
+        }
+    }
+
     func enqueueBrowse(_ objects: [CameraObjectRecord]) {
-        log.i("Browse", "加入下载队列（M3 占位，共 \(objects.count) 项）")
+        let r = graph.transfer.enqueue(objects, mode: ObjectKeys.modeBrowse)
+        log.i("Browse", r.message)
     }
 
     func enqueueLocked(_ objects: [CameraObjectRecord]) {
-        log.i("Locked", "加入锁定下载队列（M5 占位，共 \(objects.count) 项）")
+        let r = graph.transfer.enqueue(objects, mode: ObjectKeys.modeLocked)
+        log.i("Locked", r.message)
     }
 
     func retryTask(_ id: Int64) {
-        log.i("Browse", "重试任务 #\(id)（M4 启用）")
+        graph.transfer.retryTask(id: id)
     }
 
-    func ensureServiceForTransfer() {}
+    func cancelTask(_ id: Int64) {
+        graph.transfer.cancelTask(id: id)
+    }
+
+    func cancelAllPending() {
+        let n = graph.transfer.cancelAllPending()
+        log.i("Queue", "取消全部待传任务 \(n) 项")
+        reloadTransfer()
+        reloadObjects()
+    }
+
+    func setQueuePaused(_ paused: Bool) {
+        graph.transfer.setQueuePaused(paused)
+    }
+
+    func ensureServiceForTransfer() {
+        graph.transfer.requestServiceIfNeeded()
+    }
+
+    func refreshLockedStatus() {
+        graph.transfer.refreshLockedStatus()
+    }
+
+    func startLockedScan() {
+        graph.transfer.startLockedScan(forceFullScan: false)
+    }
+
+    func resetLockedBaseline() {
+        graph.transfer.resetLockedBaseline()
+    }
+
+    func setLockedPageVisible(_ visible: Bool) {
+        graph.transfer.setLockedPageVisible(visible)
+    }
 
     // MARK: - Debug demo camera
 
