@@ -328,8 +328,8 @@ CREATE TABLE live_seen (
 | M0 | 方案 + 功能总表 | ✅ 已完成（`docs/ios-migration-plan.md`） |
 | M1 | `PTPCore` Swift 包 + 22 条 XCTest + 模拟相机端到端 + CI | ✅ 已完成：CI `macos-15-intel` 27/27 通过（22 条移植 + 5 条端到端） |
 | M2 | App 骨架 + SQLite 7 表 + 连接页/六步/发现/重连/配对/诊断 + 模拟器模拟相机入口 | ✅ 已完成：CI run `51521722678` 双 job 全绿——`swift test` 50/50（PTPCore 27 + AppCore 23），XcodeGen + `xcodebuild` iOS Simulator 构建通过（详见 §9） |
-| M3 | 浏览（索引/缩略图/网格/筛选/日期/多选/预览/NEF/视频） | ⬜ |
-| M4 | 传输（队列/分块/续传/校验/落盘 Files/台账/暂停/速度/删除/补删） | ⬜ |
+| M3 | 浏览（索引/缩略图/网格/筛选/日期/多选/预览/NEF/视频） | ✅ 已完成：commit `91ba2ea` + 修正 `6dcd31f`，tag `ios-m3-browse`；CI run `51525732185` 双 job 全绿（详见 §10） |
+| M4 | 传输（队列/分块/续传/校验/落盘 Files/台账/暂停/速度/删除/补删） | ✅ 已完成：commit `5d27862`，tag `ios-m4-transfer`；CI run `51526836107` 双 job 全绿，`swift test` 65/65（PTPCore 27 + AppCore 38）（详见 §11） |
 | M5 | 锁定（Planner/基线/监听/实时刷新/刷新锁定/观察名单/UI） | ⬜ |
 | M6 | 即拍（基线/三路发现/过滤/优先级/补传/记录/UI） | ⬜ |
 | M7 | 收尾（设置/主题/队列子页/诊断/未签名 IPA + 体积） | ⬜ |
@@ -391,3 +391,88 @@ CREATE TABLE live_seen (
 - `NetworkUtilsTests`（4）：portOpen 对模拟相机 true / 关端口 false；本机接口过滤；连接医生检查与摘要格式
 - `ConnectionServiceTests`（7）：完整六步连接 → 相机命名/存储卡/相机入库/rememberSuccess/自动配对（配对码 1472）；断开清理 + `tryAutoConnect` 重连；端口不可达在步骤 3 失败；握手拒绝在步骤 4 失败（SnapBridge 提示）；SESSION_ALREADY_OPEN 被客户端自动恢复；服务端强制断线 → `reconnecting(attempt=1, delay=1000)` → 自动重连成功；手动配对
 - CI run `51521722678`：`swift test` 50/50 通过（PTPCore 27 + AppCore 23）；`app-simulator-build` 通过（XcodeGen 2.x + Xcode 16.x，未签名模拟器构建）
+
+---
+
+## 10. M3 交付记录（浏览：索引 / 缩略图 / 网格 / 预览）
+
+> 提交：`91ba2ea`（M3 主体）→ `6dcd31f`（修正 IndexServiceTests 元组类型）；tag `ios-m3-browse`。CI run `51525732185`：`ptp-core-tests` + `app-simulator-build` 全绿。
+
+### 10.1 新增/修改 `AppCore`（`ios/Sources/AppCore/`）
+
+| 文件 | 对应 Android | 说明 |
+| --- | --- | --- |
+| `PtpScheduler.swift` | `ptp/PtpScheduler.kt` | 单 worker 优先级队列（priority 升序 + FIFO），`submit(priority:action:) -> ScheduledJob<T>`、`wait()`、`cancel()`；client 为 nil 抛 `PtpIOError("相机未连接")`；优先级常量 `priorityTransfer=0 / visibleThumb=1 / preview=2 / index=3 / protection=4 / livePoll=2` |
+| `ThumbCache.swift` | `data/ThumbCache.kt` | 目录 `Caches/thumbs_v2`；key = `Sha256.hex("cameraKey\|storageId\|fingerprint").prefix(32)`；小图 `_s.jpg`、大图 `_l.jpg`；内存 LRU 512；总量 >450MB 裁剪到 360MB；`get / put / totalBytes / clear / delete`、`keyFor(...)` |
+| `Models.swift` | `data/Entities.kt` + `ptp/IndexRepository.kt` 行模型 | `CameraObjectRecord`（`key / kindEnum / isVideo / isProtected / toMeta() / skeleton(...)`）、`HandleRef`、`IndexCounts`、`LockedBaselineRecord`、`LockedCardStateRecord`、`ImportLedgerRecord`、`TransferTaskRecord`（含 `progress / isTerminal`）、`LiveSeenRecord`、`nowMs()` |
+| `AppDatabase+Daos.swift` | `data/Daos.kt` | 对齐全部 DAO 方法：objects（`objectsDescending / protectedObjects / objectHandles / countLoaded / unloadedRefs / insertSkeletons / deleteHandles / deleteCardObjects / updateObjectInfo / updateProtection / markImported / findObject×3 / counts`）、locked baseline/state、ledger、transfer tasks 全套（`insertTask` 返回 rowId 否则 -1、`task(id:)`、`runnableTasks / recentTasks / tasks(mode:) / findActiveOrCompleted / updateTaskProgress / updateTaskStatus / updateTaskStatusWithOffset / requeueTask / markTaskCompleted / updateDeleteResult / pendingCameraDeletes / cancelTask / deleteCancelledTasks / countPendingTasks / activeOrDoneFingerprints / countFailedTasks / resetInterruptedToQueued / failedTasks`）、live_seen 3 方法 |
+| `IndexService.swift` | `ptp/IndexRepository.kt` | 订阅 `connection.$state`；connected 时 `runSync`：提交 `priorityIndex` 的 `getObjectHandles` → `insertSkeletons` / `onNewHandle`（仅当原有非空时对新增回调）→ `deleteHandles` → `unloadedRefs` 逐个 `getObjectInfo` → `updateObjectInfo`；消息文案与 Android 一致（「索引完成：N 个对象，读取信息 M 项（Xms）」）；`refresh()` |
+| `ThumbService.swift` | `ptp/ThumbRepository.kt` | `keyOf / smallFile / largeFile / cachedSmall / cachedLarge`；single-flight Gate 去重；同一对象失败 ≥2 次拉黑；连接成功清 failures；调度优先级 `visibleThumb` / `preview` |
+| `AppGraph.swift` | `AppGraph.kt` | 组装 `settings / db / log / connection / scheduler / thumbCache / index / thumbs`（M4 追加 `transfer`） |
+| `AppDatabase.swift` | — | 内部辅助 `lock / handle / prepare / columnString / columnOptionalString` 由 private 改 internal 供扩展文件使用 |
+
+### 10.2 App 层（`ios/App/Sources/`）
+
+- 新建 `LibraryScreen.swift`：`BrowseFilter` 8 项多选逻辑；日期分组网格；同步条；「传完删原片」chip + 说明 alert；`ThumbCell`（缩略图异步加载 / 选择圈 / 锁角标 / 已导入 / 视频时长）；全屏 `PhotoPreviewOverlay`（`TabView` 分页左右滑、预览信息/状态/下载/重试/播放、`AVKit VideoPlayer` sheet）；`ThumbImageCache`；`formatBytes / formatDuration / statusLabel` 等格式化工具
+- `AppModel.swift` 重写为基于 `AppGraph`：新增 `indexState / objects / counts / transferRuntime / transferSummary / transferTasks / lockedState` 与 `reloadObjects / activeTask(for:) / mediaURL(for:) / enqueueBrowse / enqueueLocked / retryTask / cancelTask / cancelAllPending / setQueuePaused / ensureServiceForTransfer / refreshLockedStatus / startLockedScan / resetLockedBaseline / setLockedPageVisible`；`init` 末尾调用 `graph.transfer.startLockedPolling()`
+- `FileStore.swift`：新增 `documentsBase / relativePath(of:) / resolve(mediaUri:)`
+- `Placeholders.swift`：移除 `LibraryScreen`（保留 `LiveScreen / LockedScreen` 占位）
+
+### 10.3 测试（`ios/Tests/AppCoreTests/`）
+
+- `PtpSchedulerTests`：优先级顺序 / 取消 / nil client
+- `ThumbCacheTests`：key 生成与落盘 / 内存 LRU / 裁剪
+- `IndexServiceTests`：120 对象全量加载、7 个受保护、handle 51/12/17 断言、`onNewHandle` 增量到 121、断开后状态
+- `ThumbServiceTests`：small/large 落盘 JPEG（FF D8 头）、缓存命中、skeleton 返回 nil
+- 踩坑：首次 CI run `51525298591` 中 `app-simulator-build` 已成功（证明 LibraryScreen/AppModel 编译通过），`ptp-core-tests` 仅因 `IndexServiceTests.makeGraph` 返回元组第二个元素误写为 `String`（应为 `UserDefaults`）失败 → `6dcd31f` 修复后 `51525732185` 全绿
+
+### 10.4 遗留说明（已在 M4 处理）
+
+- M3 期间 `AppGraph` 只组装到 `thumbs`；M4 在 `AppGraph.init` 增加 `partsDir / documentsBase / mediaRoot / enableDiscoveryFallback` 参数并追加 `transfer`，`IndexServiceTests / ThumbServiceTests` 的 `makeGraph` 已同步更新
+
+---
+
+## 11. M4 交付记录（传输：队列 / 续传 / 校验 / 落盘 / 台账 / 删除 / 锁定后台逻辑）
+
+> 提交：`5d27862`；tag `ios-m4-transfer`。CI run `51526836107`：`ptp-core-tests` + `app-simulator-build` 全绿，`swift test` 65/65（PTPCore 27 + AppCore 38）。
+
+### 11.1 新增/修改 `AppCore`（`ios/Sources/AppCore/`）
+
+| 文件 | 对应 Android | 说明 |
+| --- | --- | --- |
+| `TransferModels.swift` | `MainViewModel` 的运行时状态 | `EnqueueResult(added, skipped, message)`、`TransferRuntimeState(running / waitingForCamera / activeTaskId / activeName / activeProgress / activeMode / message / paused / speedBytesPerSec / etaSeconds)`、`TransferSummary(runtime / pending / failed / completed)`、`LockedScanState(scanning / scanned / total / phase / lastResult / error)` |
+| `MediaPublisher.swift` | `transfer/MediaPublisher.kt` | iOS 版落盘：`topDirectory(ext:)` 取 `MediaKinds.relativeDir` 第一段（`Pictures` / `Movies` / `Downloads`）；`publish(partFile:filename:ext:documentsBase:mediaRoot:nowMs:)` 先 copy 到隐藏 `.tmp` 再 `moveItem` 原子落盘，重名自动加 ` (1)`、` (2)`…；返回相对 `documentsBase` 的路径（如 `Z50II Connect/Pictures/DSC_0051.JPG`），替换 Android 的 MediaStore URI |
+| `TransferManager.swift` | `transfer/TransferManager.kt`（核心） | `ObservableObject`，`@Published runtime / lockedState`；`enqueue(_:mode:)`：台账与 `activeOrDoneFingerprints` 去重、视频初始块 2MB 否则 1MB、优先级 live=100 / locked=30 / 其他 20、`deleteAfterTransfer` 按 mode 读对应设置；`cancelAllPending / cancelTask / retryTask / setQueuePaused / ensureWorker / runWorker / finishWorker / waitForCamera`；`performTask`：.part 偏移与 DB 对齐（截断未提交尾部）→ `ChunkPolicy` 自适应分块 + `getPartialObject` 流式写出 + `synchronize` fsync → 限速采样（350ms 平滑）→ 失败计次/退避，最多 `RetryPolicy.MAX_ATTEMPTS=5` → 校验 `MediaValidator`（大小+文件头+JPEG EOI）→ `Sha256.ofFile` → `MediaPublisher`（重试 2 次）→ `BEGIN IMMEDIATE` 事务写 `markTaskCompleted + upsertLedger + markImported` → RAW 用 `NefEmbeddedJpeg` 提取内嵌 JPEG 存为大预览缓存 → 删除 `.part`；`deleteAfterTransfer` 调 `deleteCameraOriginal`（`resolveDeleteHandle` 按文件名+大小核对会话级句柄，失效时重枚举；`DeviceBusy` 立即重试 2 次 + 最多 5 轮延迟 drain；其他 PTP 错误写 deleteError；链路错误保持 null 等重连后由 `drainPendingCameraDeletes` 补删） |
+| `TransferManager+Locked.swift` | `transfer/TransferManager.kt`（Locked 区域） | 锁定后台逻辑（M5 复用）：`watchNewHandle / watchNewObject / setLockedPageVisible / startLockedScan(forceFullScan:) / refreshLockedStatus / resetLockedBaseline / startLockedPolling`（1.5s/3.5s 轮询，由 AppModel 显式启动，测试不自动启）/ `refreshAllProtectionStatus / planAndEnqueueLocked / scanLocked`（快速路径走本地缓存 + 少量最近项保护位复核；全盘扫描逐个 `GetObjectInfo` 并处理 `INVALID_OBJECT_HANDLE` 删行）/ `scheduleLockedHandleCheck / checkLockedHandle / refreshWatchedTargets / refreshObjectInfoLocked / refreshRecentProtection / processProtectedLocked / pollLockedChanges`，由 `scanLock/scanningLocked/scanQueue` 串行化 |
+| `ConnectionService.swift` | — | 新增 `addEventListener(_:)` / `dispatchEvent(_:)`（保留原 `onEvent`），供传输层监听 `EVENT_OBJECT_INFO_CHANGED` |
+| `AppGraph.swift` | `AppGraph.kt` | 构造参数改为 `init(settings:db:log:thumbCacheDir:partsDir:documentsBase:mediaRoot:enableDiscoveryFallback:)`；新增 `public let transfer: TransferManager`；`index.onNewHandle → transfer.watchNewHandle`；`conn.onConnected → transfer.resumePending()`；`onAppForeground()` → `transfer.resumePending()` |
+
+### 11.2 App 层（`ios/App/Sources/AppModel.swift`）
+
+- `AppGraph` 传入 `partsDir = Application Support/Z50IIConnect/transfer_parts`、`documentsBase = Documents`、`mediaRoot = Documents/Z50II Connect`
+- 新增 `@Published transferRuntime / transferSummary / transferTasks / lockedState`（订阅 `graph.transfer.$runtime / $lockedState`，变化时 `reloadTransfer()`；`activeTaskId == nil` 时 `reloadObjects()`；锁定扫描结束 `reloadObjects()`）
+- 方法：`reloadTransfer / enqueueBrowse / enqueueLocked / retryTask / cancelTask / cancelAllPending / setQueuePaused / ensureServiceForTransfer / refreshLockedStatus / startLockedScan / resetLockedBaseline / setLockedPageVisible`
+- `init` 末尾调用 `graph.transfer.startLockedPolling()`
+
+### 11.3 测试（`ios/Tests/AppCoreTests/TransferManagerTests.swift`，6 条）
+
+| 用例 | 覆盖 |
+| --- | --- |
+| `testJpegEnqueueTransferVerifyPublishAndLedger` | 入队 DSC_0051.JPG（210000B）：初始块 1MB/优先级 20 → 完成 → 发布到 `Z50II Connect/Pictures/DSC_0051.JPG`（FF D8 FF 头）→ 台账 sha256/size/uri 与文件一致 → `camera_objects.imported=1` → `.part` 清理 → 重复入队 skipped=1 → 日志含「传输完成 DSC_0051.JPG」 |
+| `testVideoTransferUsesMoviesDirectoryAndMultiChunk` | 模拟相机 `addPhoto("CLIP.MOV")` → 2.6MB 视频初始块 2MB → 落到 `Z50II Connect/Movies/CLIP.MOV`，长度与 ftyp 头一致 |
+| `testDropMidChunkResumesFromDurableOffset` | `server.dropNextPartialAfterBytes = 800_000`：第一次 GetPartialObject 发 800KB 后断链 → 自动重连（`recoverFromCommandFailure` + 1s 退避）→ 从已落盘偏移续传 → `attempts >= 1`、最终 2_600_000 字节、文件 sha 与台账一致 |
+| `testPauseBlocksEnqueueUntilResumed` | 暂停态入队不启动 worker（任务保持 QUEUED、runtime 文案「队列已暂停（已落盘进度保留）」）→ 恢复后完成 |
+| `testDeleteAfterTransferRemovesCameraOriginal` | 开启 `deleteAfterBrowse` → 传完校验后删除相机原片：`deleteDone=true`、模拟相机句柄 51 消失、本地索引行被删、台账与已发布文件保留、日志含「已删除相机原片 DSC_0051.JPG」 |
+| `testCancelAllPendingClearsQueue` | 暂停态入队 2 项 → `cancelAllPending()` 返回 2 且两任务均为 CANCELLED、pending=0 → 取消后同对象可再次入队并完成 |
+
+### 11.4 与 Android 的差异（行为不变）
+
+- 发布目标由 Android MediaStore 改为 App 沙盒 `Documents/Z50II Connect/<Pictures|Movies|Downloads>/`（Files App 可见）；台账 `mediaUri` 存相对 `Documents` 路径
+- 无系统前台服务：`requestForegroundService` 仅写日志，传输只在前台进行（用户已确认可接受）
+- `finishWorker` 结束后 80ms 再查一次 pending，消除「入队 vs worker 退出」竞态
+
+### 11.5 踩坑 / 编译前自查
+
+- Swift 5 的 `try?` 会拍平可选（返回 `T?` 而非 `T??`）：`guard let u = try? refreshObjectInfoLocked(...)` 直接得到非可选对象，不能写 `guard let updated = try?, let u = updated`
+- `XCTAssertEqual(String, String?)` 类型不匹配：先 `XCTUnwrap` 台账 sha 再比较
+- 测试里不要断言「入队后任务仍为 QUEUED」这类与后台 worker 竞态的即时状态（worker 可能在断言前已完成 210KB 小文件）
