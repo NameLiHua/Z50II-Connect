@@ -543,7 +543,7 @@ public final class DemoPtpServer {
     // MARK: - Dataset builders
 
     private func pairingCodePayload() -> [UInt8] {
-        let digits = Array(pairingCode.utf8)
+        let digits = pairingCode.compactMap { $0.wholeNumberValue }.map { UInt8($0) }
         var payload = [UInt8](repeating: 0, count: 20 + digits.count)
         payload[16] = UInt8(digits.count & 0xFF)
         payload[17] = UInt8((digits.count >> 8) & 0xFF)
