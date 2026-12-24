@@ -330,7 +330,7 @@ CREATE TABLE live_seen (
 | M2 | App 骨架 + SQLite 7 表 + 连接页/六步/发现/重连/配对/诊断 + 模拟器模拟相机入口 | ✅ 已完成：CI run `51521722678` 双 job 全绿——`swift test` 50/50（PTPCore 27 + AppCore 23），XcodeGen + `xcodebuild` iOS Simulator 构建通过（详见 §9） |
 | M3 | 浏览（索引/缩略图/网格/筛选/日期/多选/预览/NEF/视频） | ✅ 已完成：commit `91ba2ea` + 修正 `6dcd31f`，tag `ios-m3-browse`；CI run `51525732185` 双 job 全绿（详见 §10） |
 | M4 | 传输（队列/分块/续传/校验/落盘 Files/台账/暂停/速度/删除/补删） | ✅ 已完成：commit `5d27862`，tag `ios-m4-transfer`；CI run `51526836107` 双 job 全绿，`swift test` 65/65（PTPCore 27 + AppCore 38）（详见 §11） |
-| M5 | 锁定（Planner/基线/监听/实时刷新/刷新锁定/观察名单/UI） | ⬜ |
+| M5 | 锁定（Planner/基线/监听/实时刷新/刷新锁定/观察名单/UI） | ✅ 已完成：commit `44be049`，tag `ios-m5-locked`；CI run `51528029380` 双 job 全绿，`swift test` 71/71（PTPCore 27 + AppCore 44）（详见 §12） |
 | M6 | 即拍（基线/三路发现/过滤/优先级/补传/记录/UI） | ⬜ |
 | M7 | 收尾（设置/主题/队列子页/诊断/未签名 IPA + 体积） | ⬜ |
 | M8 | 真机（12 条冒烟） | ⬜ 待设备 |
@@ -476,3 +476,41 @@ CREATE TABLE live_seen (
 - Swift 5 的 `try?` 会拍平可选（返回 `T?` 而非 `T??`）：`guard let u = try? refreshObjectInfoLocked(...)` 直接得到非可选对象，不能写 `guard let updated = try?, let u = updated`
 - `XCTAssertEqual(String, String?)` 类型不匹配：先 `XCTUnwrap` 台账 sha 再比较
 - 测试里不要断言「入队后任务仍为 QUEUED」这类与后台 worker 竞态的即时状态（worker 可能在断言前已完成 210KB 小文件）
+
+---
+
+## 12. M5 交付记录（锁定：LockedScreen UI / 设置 / 测试）
+
+> 提交：`44be049`；tag `ios-m5-locked`。CI run `51528029380`：`ptp-core-tests` + `app-simulator-build` 全绿，`swift test` 71/71（PTPCore 27 + AppCore 44）。
+
+### 12.1 新增/修改文件
+
+| 文件 | 对应 Android | 说明 |
+| --- | --- | --- |
+| `ios/App/Sources/LockedScreen.swift`（新建） | `ui/LockedScreen.kt` | SwiftUI 锁定页完整移植：生命周期 `onAppear → model.setLockedPageVisible(true)` / `onDisappear → false`；`CardBox` 卡片容器；顶部「锁定内容」标题 + `ConnectionSummaryBar` |
+| 同上：摘要卡 | 同上 | 锁图标 + 「锁定 N 项」+ 「照片 a · 视频 b · 待处理 c · 已导入 d」；队列状态行（暂停 / 等待相机重连 / 正在传输：name xx%（剩 N 项））；主按钮「下载锁定内容」（橙色渐变，扫描中显示 ProgressView + 进度条 + phase（已扫/总数），未连接或扫描中禁用）；副按钮「刷新锁定」；失败任务存在时显示红色「重试 (n)」→ 逐个 `model.retryTask(id)`；`locked.lastResult`（绿）/ `locked.error`（红）文案 |
+| 同上：锁定设置（可折叠） | 同上 | 折叠态显示「监听开/关 · 传完删除开/关」；展开：`导入旧锁定` Toggle、`增量监听` Toggle、`传完删原片` chip、`重置基线` 按钮（扫描中禁用）→ 确认弹窗（文案与 Android 一致，确认调用 `model.resetLockedBaseline()`）；每项带 `info.circle` 说明弹窗（下载/刷新锁定/导入旧锁定/增量监听/传完删原片/重置基线） |
+| 同上：`LockedRow` | 同上 | 56×56 缩略图（`ThumbImageCache` + `model.thumbs.cachedSmall/smallFile`，失败回落占位图标，视频显示「视频」角标）；文件名 / `EXT · 大小 · 时长 · 日期`；状态行：已导入（含 已导入并删除相机原片 / 删除失败：原因 / 等待删除相机原片，绿或红）/ 已完成 / `statusLabel · 进度%`（失败红、其他橙）/ 未导入；尾部动作：视频已导入→「播放」（AVKit `VideoPlayer` sheet，同 LibraryScreen 模式）/ 失败→「重试」/ 进行中→无 / 未导入→「下载」（未连接或未加载信息禁用）；整行点击打开 `PhotoPreviewOverlay(lockedMode: true, deleteAfter: settings.deleteAfterLocked)` |
+| 同上：弹窗统一 | — | 单个 `.alert(item: $activeAlert)` 枚举（`.reset` / `.info(LockedInfo)`），避免同一视图挂多个 `.alert` 的兼容性风险 |
+| `ios/App/Sources/AppModel.swift` | `ui/MainViewModel.kt`（locked 区域） | 新增 `@Published protectedObjects`（`reloadObjects()` 同时从 `db.protectedObjects(cameraKey:)` 加载，无相机时清空）；新增 `setImportPreviouslyLocked / setLockedWatchEnabled / setDeleteAfterLocked`（前两者写日志，文案同 Android 提示）；`startLockedScan()` 追加 `graph.transfer.requestServiceIfNeeded()` |
+| `ios/App/Sources/Placeholders.swift` | — | 移除 `LockedScreen` 占位（仅保留 `LiveScreen` 占位，M6 时整文件删除） |
+
+> 锁定后台逻辑（基线/计划/刷新/增量监听/事件处理）已在 M4 的 `TransferManager+Locked.swift` 完成并在 M4 测试中被 `LockedTests` 覆盖，本阶段仅做 UI 与 ViewModel 接线。
+
+### 12.2 测试（`ios/Tests/AppCoreTests/LockedTests.swift`，6 条）
+
+| 用例 | 覆盖 |
+| --- | --- |
+| `testFullScanRecordsBaselineAndSkipsOldLocked` | 默认「导入旧锁定」关：`startLockedScan(forceFullScan: true)` 全盘核对 120 对象 → `lastResult` 含「记为基线」；`baselineCountAll=7`、卡片 `locked_state.initialized=true`、无任务入队（暂停态）；扫描结束自动 `lockedWatchEnabled=true`；再次点击走快速路径 → 「没有新的待下载锁定内容」且仍 0 任务 |
+| `testImportOldLockedEnqueuesAllProtected` | 打开「导入旧锁定」+ 全盘扫描：入队 7 项（handle 17/34/51/68/85/102/119），mode=LOCKED、priority=30、状态 QUEUED、未 armed 删除；不记录基线（`baselineCountAll=0`）；恢复队列后 7 项全部 COMPLETED |
+| `testLockEventAutoEnqueuesNewlyLockedPhoto` | 基线 7 项后模拟新拍未锁定照片 handle 121（`DSC_0121.JPG`，210000B，索引加载 protection=0）→ 相机端 `setProtected(true)` + 推送 `0x4007 ObjectInfoChanged` → `checkLockedHandle` 发现 `wasProtected=false → true` → `processProtectedLocked` 自动入队 1 项（LIVE 无关；mode=LOCKED、priority=30、QUEUED），DB 保护位更新为 1，`lastResult` 含「发现新锁定内容」 |
+| `testRefreshLockedStatusUpdatesProtectionFromCamera` | `refreshLockedStatus()` 全量刷新：相机端取消 51 的锁定、锁定 handle 1 → 本地 51 变为未锁定、1 变为锁定、受保护仍 7 项；`lastResult` 含「锁定状态已刷新」「锁定 7 项」；不产生任何下载任务 |
+| `testResetLockedBaselineClearsState` | 建基线后 `resetLockedBaseline()`：`lastResult` 含「已重置锁定基线」、`baselineCountAll=0`、`locked_state` 记录删除；不产生任务、不删除相机原片（51 仍在） |
+| `testLockedModeTransferAndDeleteArmed` | `deleteAfterLocked=true` 下以 LOCKED 模式入队受保护 JPEG 51：priority=30、mode=LOCKED、deleteAfterTransfer=true → 完成并 `deleteDone=true`、`deleteError=nil`、`mediaUri=Z50II Connect/Pictures/DSC_0051.JPG`、相机句柄 51 消失、台账保留、日志含「已删除相机原片 DSC_0051.JPG」 |
+
+### 12.3 踩坑 / 编译前自查
+
+- SwiftUI 同一视图挂多个 `.alert` 在旧系统上只有最后一个生效 → 统一为单个 `.alert(item: $activeAlert)` 枚举，`.reset` 用 `primaryButton: .destructive / secondaryButton: .cancel`，`.info` 用默认按钮
+- `@ViewBuilder let content` 的成员自动合成初始化器对 result builder 支持不稳 → `CardBox` 手写 `init(padding: CGFloat = 0, @ViewBuilder content: @escaping () -> Content)`，并把 `padding` 应用到卡片内部（摘要卡内容自带 `.padding(16)`、设置卡用 `CardBox(padding: 14)`）
+- `CardBox` 原为 `private`（文件级私有），M6 `LiveScreen.swift` 复用改为 internal
+- 测试中「新锁定」采用与真机一致的顺序（先未锁定进入索引 → 相机端加锁 → 推 `0x4007` 事件），若索引已把行写成 protected=1，则 `wasProtected=true` 不会触发自动入队（与 Android 行为一致，依赖事件到达时本地仍是旧保护位）
