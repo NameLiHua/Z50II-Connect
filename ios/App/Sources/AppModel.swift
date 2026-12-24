@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var lockedState = LockedScanState()
     @Published private(set) var liveState = LiveState()
     @Published private(set) var protectedObjects: [CameraObjectRecord] = []
+    @Published var showQueueSheet = false
+    @Published private(set) var thumbCacheBytes: Int64 = 0
 
     private var cancellables = Set<AnyCancellable>()
     private var didAutoConnect = false
@@ -206,6 +208,41 @@ final class AppModel: ObservableObject {
 
     func setDeleteAfterLive(_ on: Bool) {
         settingsStore.setDeleteAfterLive(on)
+    }
+
+    // MARK: Queue / cache / diagnostics helpers (M7)
+
+    /// Retries every FAILED task (Android SettingsScreen 的「重试 (n)」).
+    func retryAllFailed() {
+        let failed = (try? database.failedTasks(limit: 30)) ?? []
+        failed.forEach { graph.transfer.retryTask(id: $0.id) }
+    }
+
+    func reloadThumbCacheBytes() {
+        let cache = graph.thumbCache
+        dbQueue.async { [weak self] in
+            let bytes = cache.totalBytes()
+            DispatchQueue.main.async { self?.thumbCacheBytes = bytes }
+        }
+    }
+
+    func clearThumbCache() {
+        graph.thumbCache.clear()
+        graph.log.i("Cache", "已清理缩略图缓存")
+        reloadThumbCacheBytes()
+    }
+
+    /// Summary text for the clipboard (same composition as ConnectionDoctorView).
+    func doctorSummaryText() -> String {
+        let checks = ConnectionDoctorCore.inspect(
+            interfaces: NetworkUtils.localIPv4Interfaces(),
+            stateSummary: connection.stateSummary()
+        )
+        return ConnectionDoctorCore.summary(checks: checks, extra: log.readTail(maxLines: 80))
+    }
+
+    func clearDiagnosticsLog() {
+        graph.log.clear()
     }
 
     /// Latest non-cancelled transfer task for this object (any mode), mirroring the preview status lookup.

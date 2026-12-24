@@ -68,3 +68,98 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+  app-unsigned-ipa:
+    name: Unsigned IPA (Release archive, no signing) + size report
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if command -v xcodegen >/dev/null 2>&1; then
+            exit 0
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          BIN="$(find "$RUNNER_TEMP/xcodegen" -maxdepth 4 -type f -name xcodegen | head -n 1)"
+          echo "xcodegen binary: $BIN"
+          chmod +x "$BIN"
+          echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
+
+      - name: Generate Xcode project
+        working-directory: ios/App
+        run: xcodegen generate
+
+      - name: Archive (unsigned, Release)
+        run: |
+          xcodebuild \
+            -project ios/App/Z50IIConnect.xcodeproj \
+            -scheme Z50IIConnect \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Z50IIConnect.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            archive
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/Z50IIConnect.xcarchive/Products/Applications/Z50IIConnect.app"
+          test -d "$APP"
+          rm -rf "$RUNNER_TEMP/ipa"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry Z50IIConnect-unsigned.ipa Payload
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          cp Z50IIConnect-unsigned.ipa "$GITHUB_WORKSPACE/build/"
+
+      - name: Size report
+        run: |
+          APP="$RUNNER_TEMP/Z50IIConnect.xcarchive/Products/Applications/Z50IIConnect.app"
+          IPA="$GITHUB_WORKSPACE/build/Z50IIConnect-unsigned.ipa"
+          {
+            echo "# Z50II Connect iOS 未签名构建体积报告"
+            echo ""
+            echo "Commit: $GITHUB_SHA"
+            echo ""
+            echo '## .app bundle (du -sh)'
+            echo '```'
+            du -sh "$APP"
+            echo '```'
+            echo ""
+            echo '## main executable'
+            echo '```'
+            ls -lh "$APP/Z50IIConnect" 2>/dev/null || true
+            echo '```'
+            echo ""
+            echo '## top-level entries'
+            echo '```'
+            du -sh "$APP"/* 2>/dev/null | sort -h || true
+            echo '```'
+            echo ""
+            echo '## IPA'
+            echo '```'
+            ls -lh "$IPA"
+            echo '```'
+            echo ""
+            echo "App uncompressed size (KiB): $(du -sk "$APP" | cut -f1)"
+            echo "IPA compressed size (KiB): $(du -sk "$IPA" | cut -f1)"
+          } > "$GITHUB_WORKSPACE/build/size-report.md"
+          cat "$GITHUB_WORKSPACE/build/size-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Z50IIConnect-unsigned-ipa
+          path: |
+            build/Z50IIConnect-unsigned.ipa
+            build/size-report.md
+          retention-days: 30
+          if-no-files-found: error

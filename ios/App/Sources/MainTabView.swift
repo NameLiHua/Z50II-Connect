@@ -14,15 +14,26 @@ struct MainTabView: View {
             SettingsScreen()
                 .tabItem { Label("设置", systemImage: "gearshape") }
         }
+        .transferQueueInset()
     }
 }
 
-/// Connection status card shown at the top of every tab. Also surfaces the reconnect banner,
-/// mirroring Android where Reconnecting stays on the main scaffold instead of the connect screen.
+/// Connection status card shown at the top of every tab. Also surfaces the reconnect banner and the
+/// smart-pairing banner, mirroring Android where Reconnecting/Pairing stay on the main scaffold.
 struct ConnectionSummaryBar: View {
     @EnvironmentObject var model: AppModel
 
-    @ViewBuilder var body: some View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            connectionCard
+            let p = model.pairing
+            if p.running || p.done || p.error {
+                pairingBanner(p)
+            }
+        }
+    }
+
+    @ViewBuilder private var connectionCard: some View {
         if case .reconnecting(let attempt, let delay, let error, _, _) = model.connectionState {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -65,6 +76,44 @@ struct ConnectionSummaryBar: View {
             .background(Color(.secondarySystemGroupedBackground))
             .cornerRadius(10)
         }
+    }
+
+    private func pairingBanner(_ p: SmartPairingState) -> some View {
+        let accent: Color = p.error ? .red : (p.done ? .green : .orange)
+        return HStack(alignment: .center, spacing: 8) {
+            if p.running {
+                ProgressView().scaleEffect(0.7).tint(.orange)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.running ? "正在完成相机配对（解决停在连接向导）" : (p.done ? "相机配对完成" : "相机配对未完成"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(accent)
+                if !p.message.isEmpty {
+                    Text(p.message)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                        .lineLimit(3)
+                }
+            }
+            Spacer(minLength: 4)
+            if p.error {
+                Button("重试") { model.connection.pairCamera() }
+                    .font(.system(size: 11))
+                    .buttonStyle(.plain)
+                    .foregroundColor(.orange)
+            }
+            if !p.running {
+                Button("关闭") { model.connection.clearPairingState() }
+                    .font(.system(size: 11))
+                    .buttonStyle(.plain)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(accent.opacity(0.14))
+        .cornerRadius(8)
     }
 
     private func storageText(_ cards: [PtpStorageInfo]) -> String {
