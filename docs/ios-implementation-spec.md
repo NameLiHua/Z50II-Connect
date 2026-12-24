@@ -314,9 +314,10 @@ CREATE TABLE live_seen (
 
 ### 6.3 CI 流水线（`.github/workflows/ios.yml`）
 
-- `on: push(branches: [ios], paths: ios/**, .github/workflows/ios.yml)` + `workflow_dispatch`
-- job `ptp-core-tests`：`runs-on: macos-15`；`swift --version`；`swift test --package-path ios`
-- 后续 M2 追加 `xcodegen` + `xcodebuild build/test -destination 'platform=iOS Simulator,name=iPhone 16'` 与未签名 archive → IPA artifact + 体积上报
+- `on: push(branches: [ios, main], paths: ios/**, .github/workflows/ios.yml)` + `pull_request` + `workflow_dispatch`；concurrency `ios-${{ github.ref }}`
+- job `ptp-core-tests`（`macos-15-intel`，20 分钟）：`swift --version` → `swift test --package-path ios`（M2 起同时跑 `PTPCoreTests` 27 条 + `AppCoreTests` 23 条 = 50 条）
+- job `app-simulator-build`（`macos-15-intel`，35 分钟）：XcodeGen（优先用 runner 预装；没有则下载官方 release zip，**不再用 brew**——Intel runner 上 brew 安装超过 10 分钟仍未完成）→ `xcodegen generate` → `xcodebuild -project ios/App/Z50IIConnect.xcodeproj -scheme Z50IIConnect -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
+- 后续 M4 追加模拟器 `xcodebuild test`（App 层 UI/集成测试）与 M7 未签名 archive → IPA artifact + 体积上报
 
 ---
 
@@ -326,7 +327,7 @@ CREATE TABLE live_seen (
 | --- | --- | --- |
 | M0 | 方案 + 功能总表 | ✅ 已完成（`docs/ios-migration-plan.md`） |
 | M1 | `PTPCore` Swift 包 + 22 条 XCTest + 模拟相机端到端 + CI | ✅ 已完成：CI `macos-15-intel` 27/27 通过（22 条移植 + 5 条端到端） |
-| M2 | App 骨架 + SQLite 7 表 + 连接页/六步/发现/重连/配对/诊断 + 模拟器模拟相机入口 | ⬜ 待开始 |
+| M2 | App 骨架 + SQLite 7 表 + 连接页/六步/发现/重连/配对/诊断 + 模拟器模拟相机入口 | ✅ 已完成：CI run `51521722678` 双 job 全绿——`swift test` 50/50（PTPCore 27 + AppCore 23），XcodeGen + `xcodebuild` iOS Simulator 构建通过（详见 §9） |
 | M3 | 浏览（索引/缩略图/网格/筛选/日期/多选/预览/NEF/视频） | ⬜ |
 | M4 | 传输（队列/分块/续传/校验/落盘 Files/台账/暂停/速度/删除/补删） | ⬜ |
 | M5 | 锁定（Planner/基线/监听/实时刷新/刷新锁定/观察名单/UI） | ⬜ |
@@ -351,3 +352,42 @@ CREATE TABLE live_seen (
 - `ios/Tests/PTPCoreTests/PtpIpClientTests.swift`
 - `ios/Tests/PTPCoreTests/EndToEndTests.swift`
 - `.github/workflows/ios.yml`
+
+---
+
+## 9. M2 交付记录（App 骨架 + 连接页）
+
+### 9.1 新增模块 `AppCore`（`ios/Sources/AppCore/`，SwiftPM target，依赖 PTPCore + 系统 `sqlite3`）
+
+| 文件 | 对应 Android | 说明 |
+| --- | --- | --- |
+| `AppSettings.swift` | `data/SettingsStore.kt` | `AppSettings` 18 字段与默认值逐项对齐；`SettingsStore: ObservableObject` 用 UserDefaults（key 名与 Android 相同），`rememberSuccess`（空 ssid 不覆盖）、`forgetConnection`、全部 `setXxx` |
+| `DiagnosticLog.swift` | `data/DiagnosticLog.kt` | 滚动文件 `diagnostics.log`（>300KB 保留最后 1500 行），行格式 `MM-dd HH:mm:ss.SSS I\|W\|E/<tag> <msg>`，`readTail` / `clear` / `sizeBytes` |
+| `AppDatabase.swift` | `data/Entities.kt` + `Daos.kt` + Room schema | 直接 SQLite3 建 7 张表（cameras / camera_objects / locked_baseline / locked_card_state / import_ledger / transfer_tasks / live_seen）与同名列、索引、默认值，`PRAGMA user_version = 2`；M2 提供 cameras、camera_objects 的读写与 schema 自检，其余表待 M3+ 加 DAO |
+| `NetworkUtils.swift` | `ptp/NetworkUtils.kt` | `getifaddrs` 取私有 IPv4（跳过 loopback/down/虚拟前缀）；`portOpen`（SocketChannel 短超时）；`discoverHotspotHosts`（缓存 IP → 各接口 /24 的 1..254 → 192.168.1.1，64 并发、450ms 超时） |
+| `ConnectionService.swift` | `ptp/ConnectionManager.kt` | 六步固定标题与 Android 一致；`connectHotspot(host:)`、`connectCameraWifiManual(host:)`（AP 备用，空 host 直接扫网段）、`retryLast`、`tryAutoConnect`、`disconnect`、`nudgeReconnect`、`recoverFromCommandFailure`、`scanHotspotHosts`、`pairCamera`；状态 `disconnected/preparing/connected/reconnecting/failed`，`SmartPairingState`；握手超时 5s / 读超时 12s；步骤 3 失败自动兜底扫描；存储卡过滤与相机命名、`cameraKey = z50ii-<序列号>` 规则同 Android；成功后 `cameras` upsert + `rememberSuccess`；0.7s 后自动配对（每相机每次进程只试一次）；断线自动重连退避 1s→2s→4s→8s→15s，`autoReconnect=false` 时转 failed；`disconnect` 的 CloseSession 放到后台线程避免阻塞 UI |
+| `ConnectionDoctorCore.swift` | `ptp/ConnectionDoctor.kt`（平台无关部分） | 本地网络权限、本机局域网地址（含将扫描网段）、后台限制、当前连接、可能占用相机的应用；`summary` 输出“Z50II Connect 诊断摘要（yyyy-MM-dd HH:mm:ss）”+ `[status] title: detail` + 可选连接过程 |
+
+与 Kotlin 的一处实现层差异：`PtpIpClient.openSession` 已内置 SESSION_ALREADY_OPEN → CloseSession → 重试的恢复逻辑（与 Android 客户端一致），因此步骤 5 在“会话残留”场景会自动恢复；`ConnectionService` 仍保留对 `DEVICE_BUSY` 等错误的提示分支。
+
+### 9.2 App target（`ios/App/`，XcodeGen 工程 + SwiftUI，最低 iOS 16）
+
+- `project.yml`：target `Z50IIConnect`，本地包 `PTPCore`（path `..`）依赖 `PTPCore` + `AppCore` 两个 product；`PRODUCT_BUNDLE_IDENTIFIER = com.z50iiconnect.app`；`MARKETING_VERSION = 0.1.0`；`.swift` 5.9；scheme `Z50IIConnect`。生成的 `.xcodeproj` 不入库（`.gitignore` 已加，CI 与本地均由 `xcodegen generate` 生成）
+- `Info.plist`：`CFBundleDisplayName = Z50II Connect`、`NSLocalNetworkUsageDescription`、`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`（文件 App 可见 `Documents/Z50II Connect`）、`ITSAppUsesNonExemptEncryption = false`、竖屏为主
+- `Sources/AppModel.swift`：组装路径（`Application Support/Z50IIConnect/z50ii.sqlite`、`diagnostics.log`、`Documents/Z50II Connect`、`Caches/downloads`）并将 `ConnectionService` / `SettingsStore` 的 `@Published` 转发给 SwiftUI；启动一次自动连接（对应 Android `AppRoot.autoTried`）；`#if DEBUG` 内嵌模拟相机入口 `startDemoCameraAndConnect()`（`DemoPtpServer` 监听 127.0.0.1:15740，再走 `connectHotspot("127.0.0.1")`）
+- `Sources/RootView.swift`：`disconnected / failed / preparing` 显示连接页，其余（含 `reconnecting`）显示主 4 Tab——与 Android `showConnect` 判定一致
+- `Sources/ConnectView.swift`：两个入口卡（主推「相机 → 我的手机热点」，含折叠操作步骤原文；备用「相机 Wi-Fi → 我的手机」明确提示 iOS 不允许 App 代切 Wi-Fi、需在系统设置手动加入）、六步进度、扫描结果/手动 IP/「重连上次」、失败横幅（重试 + 连接医生）、上次成功记录、连接医生入口、工具栏日志入口、DEBUG 模拟相机卡片
+- `Sources/MainTabView.swift`：4 Tab（即拍/浏览/锁定/设置）+ `ConnectionSummaryBar`（连接摘要；重连中显示第 N 次/倒计时/上次原因 + 立即重试/取消重连）
+- `Sources/Placeholders.swift`：即拍/浏览/锁定占位页（说明对应 M3–M6）
+- `Sources/SettingsScreen.swift`：深色主题、传输格式 ALL/JPEG/RAW、自动重连、连接后自动配对、导入之前已锁定、连接信息/配对/断开/连接医生、诊断日志开关与查看、存储与关于（文件位置/卸载提示/版本/忘记上次连接）
+- `Sources/DiagnosticLogView.swift`、`Sources/ConnectionDoctorView.swift`：日志查看（复制/清空）、连接医生（检查项 + 打开本应用设置 + 复制诊断摘要）
+- `Sources/Components.swift`、`Sources/FileStore.swift`、`Sources/Z50IIConnectApp.swift`
+
+### 9.3 测试（`ios/Tests/AppCoreTests/`，23 条）
+
+- `SettingsStoreTests`（3）：默认值与 Android 一致；setter 跨实例持久化；`rememberSuccess`/`forgetConnection`
+- `AppDatabaseTests`（6）：7 张表 + `user_version=2`；各表列名与 Room schema 逐列一致；`transfer_tasks` 默认值；cameras upsert 排序；camera_objects 往返（可空列）；文件库重开持久化
+- `DiagnosticLogTests`（3）：写入/尾部读取/清空；禁用不写；>300KB 滚动截断
+- `NetworkUtilsTests`（4）：portOpen 对模拟相机 true / 关端口 false；本机接口过滤；连接医生检查与摘要格式
+- `ConnectionServiceTests`（7）：完整六步连接 → 相机命名/存储卡/相机入库/rememberSuccess/自动配对（配对码 1472）；断开清理 + `tryAutoConnect` 重连；端口不可达在步骤 3 失败；握手拒绝在步骤 4 失败（SnapBridge 提示）；SESSION_ALREADY_OPEN 被客户端自动恢复；服务端强制断线 → `reconnecting(attempt=1, delay=1000)` → 自动重连成功；手动配对
+- CI run `51521722678`：`swift test` 50/50 通过（PTPCore 27 + AppCore 23）；`app-simulator-build` 通过（XcodeGen 2.x + Xcode 16.x，未签名模拟器构建）
