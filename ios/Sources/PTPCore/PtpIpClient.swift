@@ -210,12 +210,12 @@ public final class PtpIpClient {
         try PtpDatasets.parseStorageIds(transact(Ptp.OP_NIKON_STORAGE_IDS, [], maxCapture: 64 * 1024))
     }
 
-    public func getStorageInfo(storageId: Int64) throws -> PtpStorageInfo {
+    public func getStorageInfo(_ storageId: Int64) throws -> PtpStorageInfo {
         let bytes = try transact(Ptp.OP_GET_STORAGE_INFO, [storageId], maxCapture: 256 * 1024)
         return try PtpDatasets.parseStorageInfo(id: storageId, bytes)
     }
 
-    public func getObjectHandles(storageId: Int64, format: Int = 0, parent: Int64 = 0) throws -> [Int] {
+    public func getObjectHandles(_ storageId: Int64, format: Int = 0, parent: Int64 = 0) throws -> [Int] {
         let bytes = try transact(
             Ptp.OP_GET_OBJECT_HANDLES,
             [storageId, Int64(format), parent],
@@ -224,16 +224,16 @@ public final class PtpIpClient {
         return try PtpDatasets.parseObjectHandles(bytes)
     }
 
-    public func getObjectInfo(handle: Int) throws -> PtpObjectInfo {
+    public func getObjectInfo(_ handle: Int) throws -> PtpObjectInfo {
         let bytes = try transact(Ptp.OP_GET_OBJECT_INFO, [Int64(UInt32(truncatingIfNeeded: handle))], maxCapture: 256 * 1024)
         return try PtpDatasets.parseObjectInfo(handle: handle, storageId: 0, bytes)
     }
 
-    public func getThumb(handle: Int) throws -> [UInt8] {
+    public func getThumb(_ handle: Int) throws -> [UInt8] {
         try transact(Ptp.OP_GET_THUMB, [Int64(UInt32(truncatingIfNeeded: handle))], maxCapture: 32 * 1024 * 1024)
     }
 
-    public func getLargeThumbnail(handle: Int) throws -> [UInt8] {
+    public func getLargeThumbnail(_ handle: Int) throws -> [UInt8] {
         try transact(Ptp.OP_NIKON_LARGE_THUMB, [Int64(UInt32(truncatingIfNeeded: handle))], maxCapture: 32 * 1024 * 1024)
     }
 

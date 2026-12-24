@@ -134,7 +134,7 @@ public enum TransferFormat: String, CaseIterable {
     }
 }
 
-public struct ObjectMeta: Equatable {
+public struct ObjectMeta: Hashable {
     public let storageId: Int64
     public let handle: Int
     public let filename: String
