@@ -403,7 +403,7 @@ public final class LiveCaptureEngine: ObservableObject {
             let seen = (try? db.liveSeenHandles(cameraKey: cameraKey, storageId: storageId)) ?? []
             if seen.contains(handle) { return }
             let now = nowMs()
-            try db.insertSkeletons([CameraObjectRecord.skeleton(cameraKey: cameraKey, storageId: storageId, handle: handle, now: now)])
+            try db.insertSkeletons(cameraKey: cameraKey, storageId: storageId, handles: [handle], now: now)
             let ext = MediaKinds.extensionOf(info.filename, info.format)
             let kind = MediaKinds.kindOf(ext, info.format)
             let fp = LogicalFingerprint.of(filename: info.filename, size: info.compressedSize)
