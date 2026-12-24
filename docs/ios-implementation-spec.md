@@ -331,8 +331,8 @@ CREATE TABLE live_seen (
 | M3 | 浏览（索引/缩略图/网格/筛选/日期/多选/预览/NEF/视频） | ✅ 已完成：commit `91ba2ea` + 修正 `6dcd31f`，tag `ios-m3-browse`；CI run `51525732185` 双 job 全绿（详见 §10） |
 | M4 | 传输（队列/分块/续传/校验/落盘 Files/台账/暂停/速度/删除/补删） | ✅ 已完成：commit `5d27862`，tag `ios-m4-transfer`；CI run `51526836107` 双 job 全绿，`swift test` 65/65（PTPCore 27 + AppCore 38）（详见 §11） |
 | M5 | 锁定（Planner/基线/监听/实时刷新/刷新锁定/观察名单/UI） | ✅ 已完成：commit `44be049`，tag `ios-m5-locked`；CI run `51528029380` 双 job 全绿，`swift test` 71/71（PTPCore 27 + AppCore 44）（详见 §12） |
-| M6 | 即拍（基线/三路发现/过滤/优先级/补传/记录/UI） | ⬜ |
-| M7 | 收尾（设置/主题/队列子页/诊断/未签名 IPA + 体积） | ⬜ |
+| M6 | 即拍（基线/三路发现/过滤/优先级/补传/记录/UI） | ✅ 已完成：commit `bbc8c78`，tag `ios-m6-live`；编译修复 `11d4983`、测试对齐 `f6678a2`；CI run `51531700682` 三 job 全绿，`swift test` 75/75（详见 §13） |
+| M7 | 收尾（设置/主题/队列子页/诊断/未签名 IPA + 体积） | ✅ 已完成：commit `4f76489` + `11d4983` + `f6678a2`，tag `ios-m7-final`；CI run `51531700682` 三 job 全绿；未签名 IPA 757 KB（`.app` 1.8 MB），Release `ios-m7-final` 已发布（详见 §14） |
 | M8 | 真机（12 条冒烟） | ⬜ 待设备 |
 
 ---
@@ -514,3 +514,93 @@ CREATE TABLE live_seen (
 - `@ViewBuilder let content` 的成员自动合成初始化器对 result builder 支持不稳 → `CardBox` 手写 `init(padding: CGFloat = 0, @ViewBuilder content: @escaping () -> Content)`，并把 `padding` 应用到卡片内部（摘要卡内容自带 `.padding(16)`、设置卡用 `CardBox(padding: 14)`）
 - `CardBox` 原为 `private`（文件级私有），M6 `LiveScreen.swift` 复用改为 internal
 - 测试中「新锁定」采用与真机一致的顺序（先未锁定进入索引 → 相机端加锁 → 推 `0x4007` 事件），若索引已把行写成 protected=1，则 `wasProtected=true` 不会触发自动入队（与 Android 行为一致，依赖事件到达时本地仍是旧保护位）
+
+---
+
+## 13. M6 交付记录（即拍即传：LiveCaptureEngine / LiveScreen / 测试）
+
+> 提交：`bbc8c78`（代码）；tag `ios-m6-live`（打在 `bbc8c78`）。后续修复：`11d4983`（AppCore 编译签名）、`f6678a2`（LiveTests 断言对齐）。最终 CI run `51531700682`：`ptp-core-tests` + `app-simulator-build` + `app-unsigned-ipa` 全绿，`swift test` 75/75（PTPCore 27 + AppCore 48）。
+>
+> 备注：`bbc8c78` 首次触发的 CI run `51528645047` 因后续推送触发 `concurrency.cancel-in-progress` 被取消，未单独跑完；M6 与 M7 由同一最终 run 验证。原占位文案误写「实时取景/快门」，Android 的 `LiveScreen` 实际是「即拍即传」，iOS 按 Android 实现。
+
+### 13.1 新增/修改文件
+
+| 文件 | 对应 Android | 说明 |
+| --- | --- | --- |
+| `ios/Sources/AppCore/LiveCaptureEngine.swift`（新建） | `transfer/LiveCaptureEngine.kt` | `LiveState`（active/paused/baselineCount/detected/lastDetectedName/lastMessage）+ `LiveCaptureEngine: ObservableObject`（`@Published state`、`currentState` 读锁内 storedState）。`enable()` 写入设置并记录日志（`liveModeEnabled=true`）；`resumeIfEnabled()` 仅在设置开启且已连接时启动并保留既有基线；`disable()` 写回设置、停轮询并记录「即拍即传已关闭（累计发现 n 张新照片）」。用 generation 整数令牌替代 coroutine cancel 判定活跃代。三路发现来源：① `connection.addEventListener` 收到 `0x4002` / `0xC101` / `0x400D`；② `getNikonEventQueue` 轮询（设备支持 `Ptp.OP_NIKON_GET_EVENT` 时）；③ `getObjectHandles` diff 每 2.2s 兜底。`ensureBaseline` 依据 fresh / 既有 `live_seen` 决定重建或恢复并置 `baselineReady`、日志「即拍即传基线完成：N 个对象（fresh=…）」/「即拍即传恢复既有基线（未重建）」。`processCandidate`：`insertSkeletons(handles:[handle])` → `getObjectInfo` → `updateObjectInfo` → `insertLiveSeen`（先标记已见再入队，防三路重复）→ 视频或 `transferFormat.accepts(.image, ext)` 的照片 `transfer.enqueue([obj], mode: ObjectKeys.modeLive)`，否则文案「不符合当前照片格式，未自动传输」；`lastMessage`/日志文案同 Android。 |
+| `ios/App/Sources/LiveScreen.swift`（新建） | `ui/LiveScreen.kt` | 即拍即传页：状态点+标题、hero 卡（状态文案 / 渐变「开启即拍即传」或描边「关闭即拍即传」）、传完删原片 chip（保存/删除说明 + info 弹窗）、「照片 <format> · 视频」、基线/发现/待传 `StatBox` 三格、最近发现、`lastMessage`、未连接提示（iOS 文案「保持 App 在前台…」）、运行中/等待相机文案、即拍记录前 2 条 + 全部/收起切换；`LiveTaskRow` 带重试/进度/删除说明；`ConnectionSummaryBar` 置顶。 |
+| `ios/Sources/AppCore/AppGraph.swift` | `AppGraph.kt` | 新增 `public let live: LiveCaptureEngine`；`onConnected` 中 `if settings.current.liveModeEnabled { self?.live.resumeIfEnabled() }`；`onAppForeground()` 同样处理（回前台恢复）。 |
+| `ios/App/Sources/AppModel.swift` | `ui/MainViewModel.kt`（live 区域） | 新增 `@Published liveState`（订阅 `graph.live.$state`）、init 末尾 `graph.live.resumeIfEnabled()`；`disconnect()` 若 live active 先 `graph.live.disable()`；新增 `onAppForeground()`、`enableLive()`、`disableLive()`、`setDeleteAfterLive(_:)`；`enableLive()` 追加 `graph.transfer.requestServiceIfNeeded()`。 |
+| `ios/App/Sources/Z50IIConnectApp.swift` | MainActivity 生命周期 | 加 `@Environment(\.scenePhase)` + `.onChange(of: scenePhase)`，回到 `.active` 时 `model.onAppForeground()`（iOS 无后台服务，只在前台恢复即拍监听）。 |
+| `ios/App/Sources/Placeholders.swift`（删除） | — | 所有页面均已实现，删除最后一个 `LiveScreen` 占位。 |
+
+### 13.2 测试（`ios/Tests/AppCoreTests/LiveTests.swift`，4 条）
+
+| 用例 | 覆盖 |
+| --- | --- |
+| `testEnableBuildsBaselineThenDisableStopsEngine` | `enable()` → 基线 120 个对象写入 `live_seen`、`lastMessage` 为「监听中：现有 120 个对象已设为基线，新拍的照片会自动传入」、日志「即拍即传基线完成：120 个对象（fresh=true）」；`disable()` 后新拍（`simulateCapture(JPG)`）+ 等 2.8s 仍忽略：无新 `live_seen`、0 个 LIVE 任务、`detected=0`、日志「即拍即传已关闭（累计发现 0 张新照片）」 |
+| `testEventSocketCaptureEnqueuedLiveAndTransferred` | `simulateCapture(JPG)` handle=121 → 事件 socket 触发：`detected=1`、`lastDetectedName=DSC_0121.JPG`、任务 mode=LIVE / priority=100 / total=210000 / `mediaUri=Z50II Connect/Pictures/DSC_0121.JPG` 已完成；`live_seen=121` 且含 121；日志含「即拍即传发现新对象 handle=121 DSC_0121.JPG」「传输完成 DSC_0121.JPG」 |
+| `testFormatFilterAppliesToLivePhotos` | `transferFormat=.raw`：JPG（121）检测到但不入队（`lastMessage=新照片 DSC_0121.JPG 不符合当前照片格式，未自动传输`）；NEF（122，680000B）入队并完成（LIVE/priority 100），落盘 `Z50II Connect/Download/DSC_0122.NEF` |
+| `testResumeKeepsBaselineAndHandlesDiffPicksUpCapture` | 建基线后 `disable()`，期间相机 `addPhoto(JPG)` 121；设置 `liveModeEnabled=true` + `resumeIfEnabled()` 走「句柄 diff」兜底发现并入队、日志含「即拍即传恢复既有基线（未重建）」、任务完成后 `mediaUri=Z50II Connect/Pictures/DSC_0121.JPG` |
+
+### 13.3 踩坑 / 修复
+
+- `LiveCaptureEngine.swift:406` 误写 `try db.insertSkeletons([CameraObjectRecord.skeleton(cameraKey:storageId:handle:now:)])`，实际 DAO 签名是 `insertSkeletons(cameraKey:storageId:handles:[Int],now:)` → `11d4983` 改为 `try db.insertSkeletons(cameraKey: cameraKey, storageId: storageId, handles: [handle], now: now)`（`CameraObjectRecord.skeleton` 未被使用）。
+- 测试断言对齐（`f6678a2`）：① Android/iOS 的即拍入队只更新 `state.lastMessage`，不写「已自动入队」日志 → 改为断言「传输完成 DSC_0121.JPG」；② RAW 落盘目录是 `Z50II Connect/Download/…`（`MediaPublisher.topDirectory` 取 `MediaKinds.relativeDir` 首段，RAW 分支为 `Download/Z50II Connect/RAW`），不是 `Pictures` —— 同步修正设置页存储说明文案。
+- iOS 无 Android 前台服务：即拍只在 App 前台运行（`scenePhase == .active` 恢复），切后台/锁屏断连属预期限制；Nikon 事件轮询与句柄 diff 是前台内的兜底。
+
+---
+
+## 14. M7 交付记录（收尾：队列子页 / 设置补全 / 诊断 / 未签名 IPA + 体积）
+
+> 提交：`4f76489`（M7 主体 + CI 未签名 IPA job），修正 `11d4983` / `f6678a2`；tag `ios-m7-final`（打在 `f6678a2`）。CI run `51531700682`：3 个 job 全绿（`PTPCore + AppCore tests (macOS)` 75/75、`App simulator build`、`Unsigned IPA`）。GitHub Release `ios-m7-final` 已发布，附件 `Z50IIConnect-unsigned.ipa` + `size-report.md`。
+
+### 14.1 新增/修改文件
+
+| 文件 | 对应 Android | 说明 |
+| --- | --- | --- |
+| `ios/App/Sources/QueueSheetView.swift`（新建） | `ui/AppRoot.kt`（MiniTransferBar/QueueSheet）、`ui/Components.kt`（速度/ETA 格式化） | ① 格式化助手（internal 可被 SettingsScreen 复用）：`formatSpeed`、`formatEta`、`queueModeLabel`（VIDEO 且非 LIVE →「视频下载」；LIVE→「即拍即传」；LOCKED→「锁定」；否则「浏览下载」）、`deleteAfterNote`（已保存 · 已删除相机原片 / 已保存手机；删除相机原片失败：… / 已保存手机 · 等待删除相机原片）。② `QueueTaskRowView`：文件名、`EXT · 大小 · mode`、状态 pill、进行中进度条 + `pct% · committed / total · 重试 n/5` + 上次中断、FAILED 红色错误 + 「重试」、进行中「取消」、完成后删除说明。③ `MiniTransferBar`：`running` 显示进度条+速度+ETA、`paused`「传输已暂停 · n 项待传」、`waitingForCamera`「等待相机重连 · n 项待传，队列已保留」、否则「传输队列 · n 项待传（· n 项失败）」+「查看 ↑」，点击 `model.showQueueSheet = true`。④ `QueueSheetView`：`.large` sheet，头部标题+副标题（暂停/等待相机/正在传输/统计）、「暂停/继续」「全部取消」「关闭」、`ForEach(model.transferTasks)` 列表、空态文案，`.onAppear { model.reloadTransfer() }`。⑤ `TransferQueueInsetModifier` / `View.transferQueueInset()`：`.safeAreaInset(edge: .bottom)` 放 MiniTransferBar（条件同 Android `running || waitingForCamera || paused || pending > 0`）+ `.sheet(isPresented: Binding(model.showQueueSheet))` 呈现 QueueSheetView。 |
+| `ios/App/Sources/MainTabView.swift` | `ui/AppRoot.kt`（Scaffold 底栏 / PairingBanner） | `TabView` 统一挂 `.transferQueueInset()`（单点呈现 sheet，避免每个 Tab 各挂一份）；重写 `ConnectionSummaryBar` 为 `VStack{ connectionCard; pairingBanner }`：重连卡（ProgressView、第 n 次尝试/延迟秒、上次中断原因、「立即重试」「取消重连」）、已连接卡（相机名 · host、卡剩余/总容量），并新增 `PairingBanner`（`model.pairing.running/done/error` 时显示，运行中 ProgressView、完成绿/错误红、错误「重试」、非运行「关闭」→ `clearPairingState()`）。 |
+| `ios/App/Sources/SettingsScreen.swift`（重写） | `ui/SettingsScreen.kt` | 保持 M2 的 Form 结构并补齐：**传输队列区**（状态 Pill 已暂停/等待相机/传输中/排队 n/空闲；待传/失败/已完成三格 MiniStat；运行中进度条+`pct% · 速度 · 剩余 ETA · message`；暂停/继续（`setQueuePaused(!settings.queuePaused)`，文案「继续传输（从断点续传）」/「暂停队列（保留断点）」/「暂停队列」）；失败「重试 (n)」→ `retryAllFailed()`；「全部取消」→ `cancelAllPending()`；最近 2 条 `QueueTaskRowView` + 「全部 (N) →」/「队列 →」→ `showQueueSheet = true`）；**传输偏好**（格式 Picker、导入旧锁定、自动重连、自动配对 Toggle）；**缓存与存储**（缩略图缓存 `formatBytes(model.thumbCacheBytes) / 约 450 MB` + 「清理」→ `clearThumbCache()`；footer 按实际落盘目录：JPEG/HEIF → `Pictures/Z50II Connect`，NEF 及其他 → `Download/Z50II Connect`，视频 → `Movies/Z50II Connect`）；**连接**（已连接信息/上次成功/断开/忘记上次连接 + 配对卡：说明、已配对状态、各状态提示、按钮文案「配对相机」/「重新配对相机」/「正在配对…若相机弹出确认请按 OK / J」、未连接或运行中禁用、未连接提示、连接医生）；**诊断**（记录开关、复制诊断摘要 `UIPasteboard.general.string = doctorSummaryText()` 并显示「已复制诊断摘要」、查看日志、清空日志 `clearDiagnosticsLog()`）；**存储与关于**（iOS 保存位置说明、前台限制说明、版本号）。`.onAppear` 刷新队列与缩略图缓存体积。 |
+| `ios/App/Sources/AppModel.swift` | `ui/MainViewModel.kt` / `ui/SettingsScreen.kt` 辅助 | 新增 `@Published showQueueSheet`、`@Published thumbCacheBytes`；`retryAllFailed()`（`database.failedTasks(limit: 30)` 逐个 `transfer.retryTask(id:)`）、`reloadThumbCacheBytes()`（dbQueue 上取 `graph.thumbCache.totalBytes()` 回主线程赋值）、`clearThumbCache()`（清缓存+日志「已清理缩略图缓存」+ reload）、`doctorSummaryText()`（`ConnectionDoctorCore.inspect` + `summary(checks:extra: log.readTail(maxLines: 80))`）、`clearDiagnosticsLog()`（`graph.log.clear()`）。 |
+| `.github/workflows/ios.yml` | — | 新增第三个 job `app-unsigned-ipa`：XcodeGen 生成工程 → `xcodebuild -configuration Release -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/Z50IIConnect.xcarchive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive` → 拷贝 `Z50IIConnect.app` 到 `Payload/` 后 `zip -qry Z50IIConnect-unsigned.ipa Payload` → 生成 `build/size-report.md`（`du -sh .app`、主程序 `ls -lh`、顶层目录、IPA 大小、KiB 汇总）写入 `$GITHUB_STEP_SUMMARY` → `actions/upload-artifact@v4` 上传 `Z50IIConnect-unsigned.ipa` + `size-report.md`（保留 30 天）。 |
+
+> 与 Android 的 UI 差异：Android 设置页/队列页使用 Compose 自定义卡片，iOS 采用 SwiftUI `Form` + 自绘卡片（`QueueTaskRowView`/`MiniStat`/`CardBox`），信息项一一对应、文案对齐；连接摘要条把 Android 的 `ReconnectBanner` + `PairingBanner` + 存储卡摘要合并为同一张置顶卡片。原有 `DiagnosticLogView` 已有复制/清空按钮，`ConnectionDoctorView` 已有复制诊断摘要，设置页新增的快捷按钮复用同一套 `doctorSummaryText()`。
+
+### 14.2 未签名 IPA 与体积（CI run `51531700682`，commit `f6678a2`）
+
+| 指标 | 数值 |
+| --- | --- |
+| `.app` bundle（未压缩，`du -sh`） | 1.8 MB（1800 KiB） |
+| 主可执行文件 `Z50IIConnect` | 1.7 MB（arm64 Release 构建，零第三方依赖，系统框架由 iOS 提供） |
+| `Z50IIConnect-unsigned.ipa`（zip 压缩） | 757 KB（760 KiB，775,293 字节） |
+| 顶层内容 | `Z50IIConnect`（1.8M）、`Info.plist`（4K）、`PkgInfo`（4K），无资源包/无动态库 |
+
+- 获取方式 A（GitHub Release，推荐）：<https://github.com/NameLiHua/Z50II-Connect/releases/tag/ios-m7-final> 附件 `Z50IIConnect-unsigned.ipa`、`size-report.md`；本地副本在 `dist/ios/`（已加入交付目录，未入库）。
+- 获取方式 B（Actions artifact）：仓库 Actions → 对应 `iOS CI` run → Artifacts → `Z50IIConnect-unsigned-ipa`（保留 30 天）。
+- 获取方式 C：本地 `dist/ios/Z50IIConnect-unsigned.ipa`。
+- IPA 未签名，需在 macOS 上用 Xcode 自签（或 AltStore / Sideloadly 等工具 + 免费 Apple ID）才能装到真机；无付费开发者账号无法做应用内「手机连相机 Wi-Fi」（`NEHotspotConfiguration` 需要 Hotspot Configuration capability/付费账号），iOS 版主打「相机连手机热点」拓扑（与 Android 主推一致），AP 入口仅保留/后续不做主打。
+- 体积说明：Android APK 含 Compose/Coil 等依赖通常数 MB；iOS 版零第三方依赖且 SwiftUI/AVKit/SQLite 均由系统提供，故仅 1.8 MB。若后续引入资源/第三方库体积会变化，以 CI `size-report.md` 为准。
+
+### 14.3 测试与 CI
+
+- `swift test --package-path ios`：75/75 全部通过（PTPCore 27 + AppCore 48：M2 23 + M3 9 + M4 6 + M5 6 + M6 4）；总耗时约 63s。
+- `app-simulator-build`：XcodeGen + `xcodebuild -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` 通过（验证 App target 中 M6/M7 新文件全部编译通过，含 `QueueSheetView.swift`、重写的 `MainTabView`/`SettingsScreen`）。
+- `app-unsigned-ipa`：Release archive（无签名）通过并成功打包上传。
+- CI 历史：`51529239372`（`4f76489`，3 job 全失败，根因 `LiveCaptureEngine.swift:406` 签名错误）→ `51529919756`（`11d4983`，App 构建 + 未签名 IPA 绿，测试 75 条中 2 条失败：LiveTests 日志/RAW 路径断言）→ `51531700682`（`f6678a2`，三 job 全绿）。
+
+### 14.4 遗留限制（M8 真机前）
+
+- 无 iPhone 真机 / 无付费 Apple 开发者账号：未做真机安装与 12 条冒烟；所有验证来自 SwiftPM 测试（含 `DemoPtpServer` 模拟相机）+ 模拟器编译 + 未签名 Release archive。
+- iOS 仅前台传输：切后台/锁屏连接断开，回前台自动恢复重连并从断点续传；无 Android 前台服务对应物，`LiveCaptureEngine` 仅在 `scenePhase == .active` 时运行。
+- 「手机连相机 Wi-Fi」拓扑入口存在但未作为主打、真机未验证（需要 Hotspot Configuration 权限/开发者账号），主推「相机连手机热点」。
+- 文件保存位置为 App 沙盒 `Documents/Z50II Connect/{Pictures,Movies,Download}`，通过「文件」App → 我的 iPhone → Z50II Connect 可见；卸载 App 会一并删除该目录（iOS 机制，不同于 Android 公共相册），设置页已提示。
+- 删除相机原片、锁定增量监听、即拍即传均依赖真实 Z50II 的 PTP 行为，模拟相机已覆盖主流程，真机差异需 M8 验证。
+
+### 14.5 踩坑 / 备注
+
+- `safeAreaInset` + `.sheet` 挂在 `TabView` 根节点（而非每个 Tab 子页）避免重复 sheet 与隐藏 Tab 绑定状态问题；`MiniTransferBar` 在设置页也会出现（与 Android Scaffold 一致），设置页本身也有队列卡，属预期冗余。
+- iOS `Form` 内自定义卡片用 `VStack` 直接作为 Section 内容行，不再嵌套 `List`；`QueueTaskRowView` 复用 `formatBytes`/`statusLabel`（LibraryScreen.swift，internal）。
+- `TransferTaskRecord.progress` 为计算属性 `Double`（`committedOffset/totalBytes`），`TransferRuntimeState.activeProgress` 也是 `Double`，`ProgressView(value:)` 需 clamp 到 0...1。
+- 未签名 archive 在 `generic/platform=iOS` + `CODE_SIGNING_ALLOWED=NO` 下可正常产出 `.xcarchive`（`Products/Applications/Z50IIConnect.app`），直接 zip `Payload/` 即标准 ipa 结构（无 `_CodeSignature`）；上传 artifact 用 `if-no-files-found: error` 防静默缺失。
+- RAW 文件（NEF）落盘在 `Download/Z50II Connect` 而非 `Pictures`，与 `MediaKinds.relativeDir` 对齐；设置页文案已按实际目录修正（`f6678a2`）。
