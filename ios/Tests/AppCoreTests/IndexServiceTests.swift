@@ -3,7 +3,7 @@ import PTPCore
 @testable import AppCore
 
 final class IndexServiceTests: XCTestCase {
-    private func makeGraph(_ name: String) throws -> (AppGraph, DemoPtpServer, String, String, URL) {
+    private func makeGraph(_ name: String) throws -> (AppGraph, DemoPtpServer, UserDefaults, String, URL) {
         let (defaults, suite) = makeDefaults()
         let dir = makeTempDirectory(name)
         let server = try DemoPtpServer().start()
