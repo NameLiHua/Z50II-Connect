@@ -238,7 +238,7 @@ public final class PtpIpClient {
     }
 
     @discardableResult
-    public func getObject(handle: Int, sink: ([UInt8]) throws -> Void) throws -> Int64 {
+    public func getObject(handle: Int, sink: @escaping ([UInt8]) throws -> Void) throws -> Int64 {
         var written: Int64 = 0
         _ = try transact(Ptp.OP_GET_OBJECT, [Int64(UInt32(truncatingIfNeeded: handle))], sink: { chunk in
             try sink(chunk)
@@ -249,7 +249,7 @@ public final class PtpIpClient {
 
     /// Downloads `length` bytes starting at `offset` with GetPartialObject, streaming to `sink`.
     @discardableResult
-    public func getPartialObject(handle: Int, offset: Int64, length: Int, sink: ([UInt8]) throws -> Void) throws -> Int64 {
+    public func getPartialObject(handle: Int, offset: Int64, length: Int, sink: @escaping ([UInt8]) throws -> Void) throws -> Int64 {
         if offset < 0 || offset > 0xFFFFFFFF {
             throw PtpIOError("Offset \(offset) exceeds PTP GetPartialObject range")
         }
