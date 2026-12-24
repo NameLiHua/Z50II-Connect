@@ -98,8 +98,8 @@ public enum TaskStatus {
 
 /// SQLite database with the same 7 tables/columns as Android Room `AppDatabase` (version 2).
 public final class AppDatabase {
-    private var handle: OpaquePointer?
-    private let lock = NSRecursiveLock()
+    var handle: OpaquePointer?
+    let lock = NSRecursiveLock()
     public let path: String
 
     public init(path: String) throws {
@@ -215,7 +215,7 @@ public final class AppDatabase {
 
     // MARK: - Low-level helpers
 
-    private func prepare(_ sql: String, _ binds: [Any?]) throws -> OpaquePointer {
+    func prepare(_ sql: String, _ binds: [Any?]) throws -> OpaquePointer {
         guard let h = handle else { throw DatabaseError("数据库已关闭") }
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(h, sql, -1, &stmt, nil) != SQLITE_OK || stmt == nil {
@@ -250,12 +250,12 @@ public final class AppDatabase {
         return stmt!
     }
 
-    private func columnString(_ stmt: OpaquePointer, _ index: Int32) -> String {
+    func columnString(_ stmt: OpaquePointer, _ index: Int32) -> String {
         guard let c = sqlite3_column_text(stmt, index) else { return "" }
         return String(cString: c)
     }
 
-    private func columnOptionalString(_ stmt: OpaquePointer, _ index: Int32) -> String? {
+    func columnOptionalString(_ stmt: OpaquePointer, _ index: Int32) -> String? {
         if sqlite3_column_type(stmt, index) == SQLITE_NULL { return nil }
         return columnString(stmt, index)
     }
