@@ -390,7 +390,7 @@ struct LockedScreen: View {
 
 // MARK: - Card container
 
-private struct CardBox<Content: View>: View {
+struct CardBox<Content: View>: View {
     let padding: CGFloat
     let content: () -> Content
 

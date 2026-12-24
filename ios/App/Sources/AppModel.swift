@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var transferSummary = TransferSummary()
     @Published private(set) var transferTasks: [TransferTaskRecord] = []
     @Published private(set) var lockedState = LockedScanState()
+    @Published private(set) var liveState = LiveState()
     @Published private(set) var protectedObjects: [CameraObjectRecord] = []
 
     private var cancellables = Set<AnyCancellable>()
@@ -105,7 +106,12 @@ final class AppModel: ObservableObject {
             self?.lockedState = st
             if !st.scanning { self?.reloadObjects() }
         }.store(in: &cancellables)
+        graph.live.$state.receive(on: DispatchQueue.main).sink { [weak self] st in
+            self?.liveState = st
+        }.store(in: &cancellables)
         graph.transfer.startLockedPolling()
+        // App launch: resume 即拍即传 if it was left enabled (Android TransferService.start → live.resumeIfEnabled()).
+        graph.live.resumeIfEnabled()
     }
 
     /// Once per process launch, mirroring Android's `autoTried` in AppRoot.kt.
@@ -153,7 +159,13 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect() {
+        if graph.live.currentState.active { graph.live.disable() }
         connection.disconnect()
+    }
+
+    /// Called when the app returns to the foreground (scenePhase == .active).
+    func onAppForeground() {
+        graph.onAppForeground()
     }
 
     func setDarkTheme(_ on: Bool) {
@@ -179,6 +191,21 @@ final class AppModel: ObservableObject {
 
     func setDeleteAfterLocked(_ on: Bool) {
         settingsStore.setDeleteAfterLocked(on)
+    }
+
+    // MARK: Live / 即拍即传 (M6)
+
+    func enableLive() {
+        graph.live.enable()
+        graph.transfer.requestServiceIfNeeded()
+    }
+
+    func disableLive() {
+        graph.live.disable()
+    }
+
+    func setDeleteAfterLive(_ on: Bool) {
+        settingsStore.setDeleteAfterLive(on)
     }
 
     /// Latest non-cancelled transfer task for this object (any mode), mirroring the preview status lookup.
