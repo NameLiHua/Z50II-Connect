@@ -43,7 +43,17 @@ jobs:
         run: xcodebuild -version
 
       - name: Install XcodeGen
-        run: command -v xcodegen || brew install xcodegen
+        run: |
+          if command -v xcodegen >/dev/null 2>&1; then
+            exit 0
+          fi
+          # Homebrew install on the Intel runner was extremely slow; fetch the official release zip instead.
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          BIN="$(find "$RUNNER_TEMP/xcodegen" -maxdepth 4 -type f -name xcodegen | head -n 1)"
+          echo "xcodegen binary: $BIN"
+          chmod +x "$BIN"
+          echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
 
       - name: Generate Xcode project
         working-directory: ios/App

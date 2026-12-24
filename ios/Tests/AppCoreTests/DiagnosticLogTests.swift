@@ -1,4 +1,5 @@
 import XCTest
+import PTPCore
 @testable import AppCore
 
 final class DiagnosticLogTests: XCTestCase {

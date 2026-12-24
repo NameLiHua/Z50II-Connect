@@ -94,7 +94,8 @@ final class ConnectionServiceTests: XCTestCase {
         server.close()
         let db = try AppDatabase.inMemory()
         let settings = SettingsStore(defaults: defaults)
-        let service = ConnectionService(settings: settings, db: db, log: makeLog(dir), enableDiscoveryFallback: false)
+        let log = makeLog(dir)
+        let service = ConnectionService(settings: settings, db: db, log: log, enableDiscoveryFallback: false)
 
         service.connectHotspot(host: "127.0.0.1", port: closedPort)
         XCTAssertTrue(waitUntil(description: "failed") { isFailed(service.currentState) })
