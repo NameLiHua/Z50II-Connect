@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var transferSummary = TransferSummary()
     @Published private(set) var transferTasks: [TransferTaskRecord] = []
     @Published private(set) var lockedState = LockedScanState()
+    @Published private(set) var protectedObjects: [CameraObjectRecord] = []
 
     private var cancellables = Set<AnyCancellable>()
     private var didAutoConnect = false
@@ -129,16 +130,19 @@ final class AppModel: ObservableObject {
         guard let key = connection.currentCameraKey else {
             objects = []
             counts = IndexCounts()
+            protectedObjects = []
             return
         }
         dbQueue.async { [weak self] in
             guard let self = self else { return }
             let list = (try? self.database.objectsDescending(cameraKey: key)) ?? []
             let c = (try? self.database.counts(cameraKey: key)) ?? IndexCounts()
+            let prot = (try? self.database.protectedObjects(cameraKey: key)) ?? []
             DispatchQueue.main.async {
                 guard gen == self.reloadGeneration else { return }
                 self.objects = list
                 self.counts = c
+                self.protectedObjects = prot
             }
         }
     }
@@ -158,6 +162,23 @@ final class AppModel: ObservableObject {
 
     func setDeleteAfterBrowse(_ on: Bool) {
         settingsStore.setDeleteAfterBrowse(on)
+    }
+
+    // MARK: Locked settings (M5)
+
+    func setImportPreviouslyLocked(_ on: Bool) {
+        settingsStore.setImportPreviouslyLocked(on)
+        log.i("Locked", on ? "开启后：所有锁定且未导入过的照片和视频都会进入传输队列"
+                           : "关闭后：首次扫描会把当前所有锁定内容记为基线，不导入旧锁定内容")
+    }
+
+    func setLockedWatchEnabled(_ on: Bool) {
+        settingsStore.setLockedWatchEnabled(on)
+        log.i("Locked", on ? "已开启锁定增量监听" : "已关闭锁定增量监听；新锁定内容可在锁定页手动重扫")
+    }
+
+    func setDeleteAfterLocked(_ on: Bool) {
+        settingsStore.setDeleteAfterLocked(on)
     }
 
     /// Latest non-cancelled transfer task for this object (any mode), mirroring the preview status lookup.
@@ -238,6 +259,7 @@ final class AppModel: ObservableObject {
 
     func startLockedScan() {
         graph.transfer.startLockedScan(forceFullScan: false)
+        graph.transfer.requestServiceIfNeeded()
     }
 
     func resetLockedBaseline() {

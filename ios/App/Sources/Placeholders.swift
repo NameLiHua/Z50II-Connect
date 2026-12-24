@@ -21,22 +21,4 @@ struct LiveScreen: View {
     }
 }
 
-struct LockedScreen: View {
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    ConnectionSummaryBar()
-                    PlaceholderCard(
-                        icon: "lock",
-                        title: "锁定照片",
-                        text: "锁定标记照片的自动拉取（含基线初始化与已导入记录）将在 M5 阶段实现。"
-                    )
-                }
-                .padding(16)
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("锁定")
-        }
-    }
-}
+// LockedScreen 已在 M5 实现，见 LockedScreen.swift。
