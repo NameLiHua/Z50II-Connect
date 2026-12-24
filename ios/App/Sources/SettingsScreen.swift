@@ -260,7 +260,7 @@ struct SettingsScreen: View {
         } header: {
             Text("缓存与存储")
         } footer: {
-            Text("JPEG/HEIF → Pictures/Z50II Connect；NEF 及伴随大预览在 Pictures/Z50II Connect 内；视频 → Movies/Z50II Connect。手动下载不受传输格式限制。")
+            Text("JPEG/HEIF → Pictures/Z50II Connect；NEF 及其他文件 → Download/Z50II Connect；视频 → Movies/Z50II Connect。手动下载不受传输格式限制。")
         }
     }
 

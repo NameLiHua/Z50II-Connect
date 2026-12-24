@@ -118,7 +118,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(env.graph.live.currentState.detected, 1)
         let logText = env.graph.log.readTail(maxLines: 1000)
         XCTAssertTrue(logText.contains("即拍即传发现新对象 handle=121 DSC_0121.JPG"))
-        XCTAssertTrue(logText.contains("新照片 DSC_0121.JPG 已自动入队"))
+        XCTAssertTrue(logText.contains("传输完成 DSC_0121.JPG"))
     }
 
     func testFormatFilterAppliesToLivePhotos() throws {
@@ -156,7 +156,9 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(task.mode, ObjectKeys.modeLive)
         XCTAssertEqual(task.priority, 100)
         XCTAssertEqual(task.totalBytes, 680_000)
-        XCTAssertEqual(task.mediaUri, "Z50II Connect/Pictures/DSC_0122.NEF")
+        // RAW goes to the Download folder (MediaPublisher.topDirectory takes the first segment of
+        // MediaKinds.relativeDir, whose RAW branch is "Download/Z50II Connect/RAW").
+        XCTAssertEqual(task.mediaUri, "Z50II Connect/Download/DSC_0122.NEF")
     }
 
     func testResumeKeepsBaselineAndHandlesDiffPicksUpCapture() throws {
